@@ -1,12 +1,15 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { environment, client, modelFetch } from './helpers.js';
 import { makeAdapter } from '../server/matches.js';
 import { resetSweepGate } from '../server/maintenance.js';
+import { hash } from '../server/util.js';
 // Workers Free allows 50 database queries per invocation. These tests count every statement each invocation issues (a batch counts
 // once per statement, the conservative reading) so the opponent-step budgets, the lazy sweep and the write paths cannot silently
 // grow past it. The ceiling asserted is 45, leaving headroom for the request-log write.
 const CEILING = 45;
+const { classic: catchUpPuzzle } = JSON.parse(readFileSync(new URL('../fixtures/sudoku-cases.json', import.meta.url)));
 function counted(env) {
   const db = env.DB, tally = { statements: 0, calls: 0 };
   const wrap = s => ({ bind: (...v) => wrap(s.bind(...v)), first: (...a) => { tally.statements++; tally.calls++; return s.first(...a); }, all: () => { tally.statements++; tally.calls++; return s.all(); }, run: () => { tally.statements++; tally.calls++; return s.run(); }, _execute: () => s._execute() });
@@ -18,7 +21,12 @@ async function measured(env, tally, x, fn) { await x.ctx.settle(); tally.stateme
 for (const [label, key] of [['local opponent', false], ['model-backed opponent', true]]) {
   for (const [difficulty, steps] of [['easy', key ? 3 : 6], ['normal', 3], ['hard', 1], ['jev', 1]]) {
     test(`${label}: catching up on the ${difficulty} profile applies its per-request budget of ${steps} step(s) within the database query ceiling`, async () => {
-      const env = environment({ PRACTICE_PACING_MS: '1000', ...(key ? { TYPESAFE_API_KEY: 'k' } : {}), FETCH: modelFetch() }), tally = counted(env), x = await client(env);
+      const env = environment({ PRACTICE_PACING_MS: '1000', ...(key ? { TYPESAFE_API_KEY: 'k' } : {}) });
+      // The easy profile can run out of singles before reaching the cap on a random pool puzzle.
+      await env.DB.exec('DELETE FROM puzzle_pool');
+      await env.DB.prepare('INSERT INTO puzzle_pool (givens,puzzle_hash,generator_version) VALUES (?,?,?)')
+        .bind(catchUpPuzzle, await hash(catchUpPuzzle), 'test-fixture').run();
+      const tally = counted(env), x = await client(env);
       const created = (await x.create({ difficulty })).body; await x.start(created.id); await x.ctx.settle();
       env.clock.advance(1100 * 9);
       const { result, used } = await measured(env, tally, x, () => x.poll(created.id));
