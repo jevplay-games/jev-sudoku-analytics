@@ -9,8 +9,21 @@ const start=(p=f.classic,c={})=>advanceState(createMatchState(p,c),{type:'start'
 const board=p=>({values:parseGivens(p),undo:[],revision:0,forfeited:false});
 test('givens parsing and independent board arrays',()=>{const s=createMatchState(f.classic);assert.notEqual(s.human.values,s.jev.values);assert.notEqual(s.givens,s.human.values);s.human.values[2]=4;assert.equal(s.jev.values[2],0);assert.throws(()=>parseGivens('5'.repeat(81)),/conflicting/);assert.throws(()=>parseGivens('abc'),/invalid/);assert.throws(()=>parseGivens(Array(81).fill(-1)),/invalid/);});
 test('27-unit completion validation',()=>{assert.equal(isSolved(parseGivens(f.solution)),true);assert.equal(isSolved(parseGivens(f.classic)),false);const bad=[...parseGivens(f.solution)];bad[0]=bad[1];assert.equal(isSolved(bad),false);assert.equal(isSolved([...parseGivens(f.solution)],Array(81).fill(9)),false);});
-test('human set, replacement, clear and undo are deterministic',()=>{let b=board(f.classic);const clues=parseGivens(f.classic);b=applyHuman(b,clues,{kind:'set',cell:2,digit:1});assert.equal(b.values[2],1);b=applyHuman(b,clues,{kind:'set',cell:2,digit:4});b=applyHuman(b,clues,{kind:'clear',cell:2});assert.equal(b.values[2],0);b=applyHuman(b,clues,{kind:'undo'});assert.equal(b.values[2],4);b=applyHuman(b,clues,{kind:'undo'});assert.equal(b.values[2],1);assert.equal(b.revision,5);});
-test('locally legal wrong guesses are allowed without an answer key',()=>{const b=board(f.classic),clues=parseGivens(f.classic);assert.equal(validateHuman(b,clues,{kind:'set',cell:2,digit:1}),true);assert.notEqual(Number(f.solution[2]),1);});
+test('human edits accept a locally legal wrong guess and undo restores it', () => {
+  const clues = parseGivens(f.classic);
+  let humanBoard = applyHuman(board(f.classic), clues, { kind: 'set', cell: 2, digit: 1 });
+  assert.equal(humanBoard.values[2], 1);
+  assert.notEqual(humanBoard.values[2], Number(f.solution[2]));
+
+  humanBoard = applyHuman(humanBoard, clues, { kind: 'set', cell: 2, digit: 4 });
+  humanBoard = applyHuman(humanBoard, clues, { kind: 'clear', cell: 2 });
+  assert.equal(humanBoard.values[2], 0);
+  humanBoard = applyHuman(humanBoard, clues, { kind: 'undo' });
+  assert.equal(humanBoard.values[2], 4);
+  humanBoard = applyHuman(humanBoard, clues, { kind: 'undo' });
+  assert.equal(humanBoard.values[2], 1);
+  assert.equal(humanBoard.revision, 5);
+});
 test('immutable givens, peer conflicts, cell/digit bounds and no-op edits',()=>{const b=board(f.classic),c=parseGivens(f.classic);for(const a of [{kind:'set',cell:0,digit:4},{kind:'clear',cell:0},{kind:'set',cell:2,digit:5},{kind:'set',cell:2,digit:10},{kind:'set',cell:81,digit:4},{kind:'clear',cell:2},{kind:'undo'},{kind:'invent'}])assert.throws(()=>validateHuman(b,c,a));assert.equal(new Set(PEERS[0]).size,20);});
 test('candidate masks and contradictions',()=>{assert.equal(candidateMask(parseGivens(f.oneBlank),0),bit(5));assert.equal(isContradiction(parseGivens(f.oneBlank)),false);const e=Array(81).fill(0);e[0]=ALL;assert.equal(isContradiction(parseGivens(f.oneBlank),e),true);});
 test('solution counting rejects ambiguous and impossible grids',()=>{assert.equal(countSolutions(f.classic).count,1);assert.equal(countSolutions('0'.repeat(81)).count,2);const impossible='123456780000000009'+ '0'.repeat(63);assert.equal(countSolutions(impossible).count,0);});
