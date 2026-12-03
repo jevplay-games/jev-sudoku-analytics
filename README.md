@@ -19,7 +19,7 @@
 ![Play: typedoku.jevplay.games](https://img.shields.io/badge/Play-typedoku.jevplay.games-F386A1?style=flat-square&labelColor=1E1E1E)
 ![Status: live](https://img.shields.io/badge/Status-live-E551BA?style=flat-square&labelColor=1E1E1E)
 ![Node: 22.16+](https://img.shields.io/badge/Node-22.16%2B-F386A1?style=flat-square&labelColor=1E1E1E)
-![License: MIT](https://img.shields.io/badge/License-MIT-F386A1?style=flat-square&labelColor=1E1E1E)
+![License: MIT](https://img.shields.io/badge/License-MIT-DEDEDE?style=flat-square&labelColor=1E1E1E)
 
 [Quick start](#quick-start) · [How it works](#how-it-works) · [What is included](#what-is-included) · [Analytics](#analytics) · [Enable real Jev and ranked play](#enable-real-jev-and-ranked-play) · [Commands](#commands) · [Repository layout](#repository-layout) · [Contributing](#contributing)
 
