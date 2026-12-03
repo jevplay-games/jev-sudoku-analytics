@@ -9,11 +9,20 @@ test('percentiles, standard deviation and entropy are reproducible',()=>{const d
 test('client telemetry is separated from server evidence and never changes score',()=>{const t=[{trust:'client',name:'cell_focus',properties:{cell:0,durationMs:1000}},{trust:'client',name:'note_added',properties:{cell:1}},{trust:'server',name:'action_rejected',properties:{reason:'local_conflict'}}];const r=analyzeMatch(initial,events,t);assert.equal(r.game.humanFinishMs,1200);assert.equal(r.browser.focusDwellMs,1000);assert.equal(r.browser.notesAdded,1);assert.equal(r.human.localConflictRejections,1);});
 test('cost estimates require configured prices and complete reported token usage',()=>{const t=[{trust:'server',name:'jev_request_finished',properties:{outcome:'ok',latencyMs:15,inputTokens:1000,outputTokens:20}}];const r=analyzeMatch(initial,events,t,{inputUsdPerMillion:2,outputUsdPerMillion:0});assert.equal(r.jev.estimatedCostUsd,.002);const unknown=structuredClone(t);unknown[0].properties.inputTokens=null;assert.equal(analyzeMatch(initial,events,unknown,{inputUsdPerMillion:2,outputUsdPerMillion:0}).jev.estimatedCostUsd,null);});
 test('redaction strips coordinates, digits, action IDs, probabilities and evidence',()=>{let s=createMatchState(puzzle,initial.config);s=advanceState(s,{type:'start',ms:0});const a=getJevCandidates(s.jev,'normal').candidates[0];const r=analyzeMatch(initial,[{type:'start',ms:0,sequence:1},{type:'jev',ms:1000,sequence:2,action:a,decision:{source:'forced',confidence:1,probabilities:{[a.id]:1},candidateEvidence:[a]}}]);const safe=redactAnalytics(r,true);for(const k of ['cell','digit','actionId','proof','probabilities','candidateEvidence'])assert.equal(safe.jev.decisions[0][k],undefined);assert.equal(safe.jev.decisions[0].technique,'naked_single');});
-test('summary separates difficulties and records streaks',()=>{const r=analyzeMatch(initial,events);const s=aggregateReports([r,r]);assert.equal(s.games,2);assert.equal(s.wins,2);assert.equal(s.bestWinStreak,2);assert.equal(s.perDifficulty.normal.completed,2);});
 test('telemetry schema rejects arbitrary text, keys, timestamps and forged event names',()=>{assert.equal(validateClientEvent({id:'abcdefgh',name:'cell_focus',properties:{cell:1,durationMs:2}}).properties.cell,1);for(const e of [{id:'abcdefgh',name:'jev_request_finished',properties:{}},{id:'abcdefgh',name:'cell_focus',properties:{cell:81,durationMs:1}},{id:'abcdefgh',name:'cell_focus',properties:{cell:1,durationMs:1,secret:'no'}}])assert.throws(()=>validateClientEvent(e));});
 test('CSV safely escapes commas, quotes, newlines and spreadsheet formulas',()=>{const csv=toCsv([{name:'=HYPERLINK("bad")',n:null},{name:'a,b\nc',n:12}],['name','n']);assert.ok(csv.includes("'="));assert.ok(csv.includes('""bad""'));assert.ok(csv.includes('"a,b\nc"'));});
 
-test('voided attempts are not wins, losses, draws, or completion-rate denominator',()=>{
-  const good=analyzeMatch(initial,events),voided=analyzeMatch(initial,[{type:'void',ms:0,reason:'expired_reservation'}]);
-  const s=aggregateReports([good,voided]);assert.equal(s.games,2);assert.equal(s.finished,2);assert.equal(s.validFinished,1);assert.equal(s.voided,1);assert.equal(s.draws,0);assert.equal(s.winRate,1);
+test('summary separates difficulties and excludes voided attempts from rates and streaks', () => {
+  const normalWin = analyzeMatch(initial, events);
+  const voided = analyzeMatch(initial, [{ type: 'void', ms: 0, reason: 'expired_reservation' }]);
+  const hardWin = analyzeMatch({ ...initial, config: { ...initial.config, difficulty: 'hard' } }, events);
+  const summary = aggregateReports([normalWin, voided, hardWin]);
+  const { games, finished, validFinished, voided: voidedCount, wins, losses, draws } = summary;
+  assert.deepEqual({ games, finished, validFinished, voidedCount, wins, losses, draws },
+    { games: 3, finished: 3, validFinished: 2, voidedCount: 1, wins: 2, losses: 0, draws: 0 });
+  assert.equal(summary.winRate, 1);
+  assert.equal(summary.completionRate, 1);
+  assert.equal(summary.bestWinStreak, 2);
+  assert.equal(summary.perDifficulty.normal.completed, 1);
+  assert.equal(summary.perDifficulty.hard.completed, 1);
 });
