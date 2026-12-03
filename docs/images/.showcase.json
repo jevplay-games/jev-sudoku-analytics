@@ -1,0 +1,145 @@
+{
+ "evidence": {
+  "config_sha256": "06c33ba1e49aafdf8cd56813a9b1ac3c193bba6dc7d026f9adc9e6a12b142214",
+  "inputs": {
+   "description": "Sudoku duel against Jev on separate boards with a server-owned race clock and an analytics workbench.",
+   "icon_sha256": "507c9c5f719e37c90c8d709dbfa8baf395e7a6ea7947694ac974908bb3a9cb57",
+   "language": "JavaScript",
+   "license": "MIT",
+   "override_sha256": null,
+   "owner": "jevplay-games",
+   "repo": "jev-sudoku-analytics",
+   "topics": [
+    "browser-game",
+    "cloudflare-workers",
+    "javascript",
+    "jev",
+    "sudoku",
+    "typesafe"
+   ],
+   "type": "game",
+   "visibility": "public"
+  },
+  "missing": [
+   "generation:docs/images/banner.png",
+   "generation:docs/images/card.svg",
+   "staged:docs/images/banner.png",
+   "staged:docs/images/card.svg"
+  ],
+  "outputs": {
+   "README.md": {
+    "sha256": "129cc6325b6cc209b00ddc5ffe17aaf275741868b54b842da5a3921f7827b0f7"
+   },
+   "assets/banner.png": {
+    "sha256": "47b17d890c84d4eb115ce6c829cf6e243326c9b16be94a82790df889eb21f691"
+   },
+   "docs/images/banner.png": {
+    "sha256": "1b5fc6b7fc45d7acf7fa76c4f06dd44f0e413e696176b4644d469f39025cb83d"
+   },
+   "docs/images/card.svg": {
+    "sha256": "f713066fa3b129a6740edd51338d23eb8eada5965fa26210dc196d38a0185945"
+   },
+   "reports/desktop-analytics.png": {
+    "sha256": "8089492d7cc0c66394103290765fb197c5ad2299b473185663027082d13babfb"
+   },
+   "reports/desktop-game.png": {
+    "sha256": "2e4832509e328588e7b457ab11f762df9d6765a0a748a89aabea99c9ee1e2e34"
+   }
+  },
+  "pending_jobs": false,
+  "scope": "recorded-outputs",
+  "version": 1
+ },
+ "outputs": {
+  "banner.png": {
+   "bytes": 42583,
+   "chips": [
+    {
+     "box": [
+      520,
+      257.9,
+      99.5,
+      38
+     ],
+     "kind": "key",
+     "source": "cli",
+     "text": "Node.js"
+    },
+    {
+     "box": [
+      631.5,
+      257.9,
+      80.1,
+      38
+     ],
+     "kind": "attr",
+     "source": "cli",
+     "text": "Tests"
+    },
+    {
+     "box": [
+      723.6,
+      257.9,
+      147.3,
+      38
+     ],
+     "kind": "attr",
+     "source": "cli",
+     "text": "CI workflows"
+    }
+   ],
+   "fingerprint": "2411afdbaf910d1b61b75bce83a625d30cbaa70da1e15d266aecf7a6726a6e53",
+   "icon_source": "family-wordmark",
+   "px": [
+    1280,
+    360
+   ],
+   "repository_id": 1380948475,
+   "scale": 1,
+   "sha256": "1b5fc6b7fc45d7acf7fa76c4f06dd44f0e413e696176b4644d469f39025cb83d",
+   "staged_description": {
+    "live_description_sha256": "c71a29a55182de4206e97a9df92163ce7fd33c2c5febfd77b22cf07e152d5023",
+    "sha256": "4a142dc475055f6efef8955e4a7a1c3b70cad92af36f6be83163b566ac96cdf4",
+    "text": "Typedoku: play a browser Sudoku race against Jev at jevplay.games."
+   }
+  },
+  "card.svg": {
+   "bytes": 15720,
+   "fingerprint": "b48519927b0a594fe827e553feb231762315684f3d7fad59a01ffe2620156b41",
+   "repository_id": 1380948475,
+   "sha256": "f713066fa3b129a6740edd51338d23eb8eada5965fa26210dc196d38a0185945",
+   "staged_description": {
+    "live_description_sha256": "c71a29a55182de4206e97a9df92163ce7fd33c2c5febfd77b22cf07e152d5023",
+    "sha256": "4a142dc475055f6efef8955e4a7a1c3b70cad92af36f6be83163b566ac96cdf4",
+    "text": "Typedoku: play a browser Sudoku race against Jev at jevplay.games."
+   }
+  }
+ },
+ "provenance": {
+  "fingerprint": "4832cc605f2d2e728428d2999e60a0e704e16692d1fffd415b6680118083596f",
+  "first_run_at": "2026-12-03T01:59:44Z",
+  "last_changed_at": "2026-12-03T02:01:21Z",
+  "last_run_at": "2026-12-03T02:01:21Z",
+  "publisher": "CompleteTech LLC",
+  "run_count": 2,
+  "skill": "github-showcase-skill",
+  "skill_url": "https://github.com/CompleteTech-Skills/github-showcase-skill",
+  "skill_version": "1.0.0",
+  "standard": "ct-std-v1",
+  "surfaces": [
+   "README.md",
+   "assets/banner.png",
+   "docs/images/banner.png",
+   "docs/images/card.svg",
+   "reports/desktop-analytics.png",
+   "reports/desktop-game.png"
+  ],
+  "target": {
+   "id": "jevplay-games/jev-sudoku-analytics",
+   "kind": "repo"
+  }
+ },
+ "schema": 1,
+ "skill_version": "1.0.0",
+ "standard": "ct-std-v1"
+}
