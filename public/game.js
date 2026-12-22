@@ -1,6 +1,7 @@
 import { validateHuman,PEERS,label,bit,clone } from '/shared/sudoku.js';
 import { createMatchState,advanceState,publicState } from '/shared/match.js';
 import { getJevCandidates,heuristicChoice } from '/shared/sudoku-ai.js';
+import { transformPuzzle,STARTER_PUZZLE } from '/shared/puzzle-transform.js';
 import { makeReplay,replayEvents } from '/shared/replay.js';
 import { analyzeMatch,toCsv } from '/shared/analytics.js';
 import { el,fmt,pct,time,table,renderMatchAnalytics,renderProfile,renderOperator } from '/analytics-ui.js';
@@ -16,6 +17,7 @@ const messages={evidence_too_large:'Full candidate evidence is too large for thi
  stale_human_revision:'The board changed in another tab. Your latest server board has been restored.',fresh_discord_context_required:'Open a fresh personal link from /jev typedoku in the relevant Discord channel.',
  csrf_rejected:'Your session changed. Reload the page before making another move.',match_not_running:'This attempt is no longer running.',human_finished:'Your attempt is already complete or expired.',
  opponent_syncing:'The opponent is catching up with the clock. Try that move again in a moment.',new_game_rate_limit:'The practice creation limit has been reached. Continue your current game or retry after the hourly window.',
+ active_match_limit:'Every live duel slot is in use right now.',session_required:'This browser did not keep a session for the server.',
  launch_wrong_user:'This launch link belongs to another Discord user. Run /jev typedoku yourself.',
  launch_already_used_or_expired:'This personal launch link is expired or already used. Run /jev typedoku again.'};
 function friendly(e){return messages[e.message]||e.message?.replaceAll('_',' ')||'The request could not be completed.';}
@@ -108,20 +110,25 @@ function connectStream(id){
   };
   pollTimer=setTimeout(tick,1000);
 }
-async function resume(id){const p=await api(`/api/matches/${id}`);reportMatchId=id;notes=storage.get(`jev-notes:${id}`,Array(81).fill(0));if(!Array.isArray(notes)||notes.length!==81)notes=Array(81).fill(0);acceptState(p);
+function leaveLocal(){local=null;clearInterval(localTimer);}
+async function resume(id){const p=await api(`/api/matches/${id}`);leaveLocal();reportMatchId=id;notes=storage.get(`jev-notes:${id}`,Array(81).fill(0));if(!Array.isArray(notes)||notes.length!==81)notes=Array(81).fill(0);acceptState(p);
   if(p.phase==='ready'){acceptState(await api(`/api/matches/${id}/start`,{method:'POST',body:{}}));}connectStream(id);
 }
-async function startGame(){if(busy)return;if(current&&['running','settling'].includes(current.phase)&&!confirm('End your current attempt and start a new duel? An official attempt remains used.'))return;
-  busy=true;$('new-game').disabled=true;notice('');
+// `auto` is the start made by a page load: no countdown, because the player is already waiting. Returns the error when no duel could start.
+async function startGame({auto=false}={}){if(busy)return null;if(current&&['running','settling'].includes(current.phase)&&!confirm('End your current attempt and start a new duel? An official attempt remains used.'))return null;
+  busy=true;$('new-game').disabled=true;notice('');let failure=null;
   try{
-    if(current&&['running','settling'].includes(current.phase)){if(local){localApply({type:'human',action:{kind:'forfeit'}});}else if(current.human.finishMs===null)await api(`/api/matches/${current.id}/actions`,{method:'POST',body:{requestId:uuid(),expectedHumanRevision:current.human.revision,action:{kind:'forfeit'}}});else throw new Error('Wait for your current finish bucket to close.');}
-    await flushTelemetry();local=null;clearInterval(localTimer);replayMode=false;$('replay-controls').hidden=true;stream?.close();
-    const p=await api('/api/matches',{method:'POST',body:{requestId:uuid(),difficulty,mode:$('mode').value}});current=p;notes=Array(81).fill(0);reportMatchId=p.id;acceptState(p);
-    for(const count of [3,2,1]){$('new-game').textContent=String(count);await new Promise(resolve=>setTimeout(resolve,450));}
+    if(!me)await loadMe();
+    if(current&&['running','settling'].includes(current.phase)){if(local){/* Replaced below, once the server has answered with a duel. */}else if(current.human.finishMs===null)await api(`/api/matches/${current.id}/actions`,{method:'POST',body:{requestId:uuid(),expectedHumanRevision:current.human.revision,action:{kind:'forfeit'}}});else throw new Error('Wait for your current finish bucket to close.');}
+    await flushTelemetry();
+    const p=await api('/api/matches',{method:'POST',body:{requestId:uuid(),difficulty,mode:$('mode').value}});leaveLocal();replayMode=false;$('replay-controls').hidden=true;stream?.close();current=p;notes=Array(81).fill(0);reportMatchId=p.id;acceptState(p);
+    if(!auto)for(const count of [3,2,1]){$('new-game').textContent=String(count);await new Promise(resolve=>setTimeout(resolve,450));}
     acceptState(await api(`/api/matches/${p.id}/start`,{method:'POST',body:{}}));connectStream(p.id);focusCell(current.givens.findIndex(v=>!v));
     if(!me.capabilities.jev)notice('Live Jev is not configured. This duel uses the local heuristic and is unranked.');
-  }catch(e){if(e.message.startsWith('active_match_exists:')){await resume(e.message.split(':')[1]);notice('Your existing active attempt has been restored.');}else notice(friendly(e),true);}
+  }catch(e){failure=e;notice(friendly(e),true);
+    if(e.message.startsWith('active_match_exists:'))try{await resume(e.message.split(':')[1]);notice('Your existing active attempt has been restored.');failure=null;}catch{/* The attempt stays on the server. */}}
   finally{busy=false;$('new-game').disabled=false;$('new-game').replaceChildren(document.createTextNode('Start new duel '),el('span',null,'↗'));render();}
+  return failure;
 }
 function flashConflict(i){const cell=$('human-board').querySelector(`[data-cell="${i}"]`);if(!cell)return;cell.classList.remove('conflict');void cell.offsetWidth;cell.classList.add('conflict');setTimeout(()=>cell.classList.remove('conflict'),1600);}
 async function perform(action,method='keyboard'){
@@ -166,10 +173,14 @@ function beginOffline(){const copy=current?.givens?{givens:current.givens,human:
   if(!copy?.givens){notice('There is no loaded puzzle to continue offline.');return;}
   if(!confirm('Create a separate unranked offline copy? Your existing server attempt keeps its original clock. The local opponent restarts from the givens.'))return;
   const oldId=current?.id;if(oldId&&oldId!=='offline')storage.set('jev-downgrade-on-connect',oldId);
-  stream?.close();localStarted=performance.now();local=createMatchState(copy.givens,{difficulty:copy.difficulty,mode:'practice',pacingMs:8000,puzzleBand:'offline-copy'});localInitial={givens:copy.givens,config:local.config};localEvents=[];
+  playLocally(copy,'offline-copy','Separate offline practice copy. The opponent restarted from the givens. This copy cannot submit an official result.');$('connection-label').textContent='Offline copy';
+}
+// A race that runs only in this page, against the local heuristic. It touches no server match and stores nothing.
+function playLocally(copy,puzzleBand,message){
+  stream?.close();localStarted=performance.now();local=createMatchState(copy.givens,{difficulty:copy.difficulty,mode:'practice',pacingMs:8000,puzzleBand});localInitial={givens:copy.givens,config:local.config};localEvents=[];
   const start={type:'start',ms:0,sequence:1};local=advanceState(local,start);localEvents.push(start);
   for(let i=0;i<81;i++)if(!copy.givens[i]&&copy.human?.[i]>0)localApply({type:'human',action:{kind:'set',cell:i,digit:copy.human[i]}});
-  current={...publicState(local),id:'offline',opponent:'Local heuristic',verified:false};$('connection-label').textContent='Offline copy';$('offline-button').hidden=true;notice('Separate offline practice copy. The opponent restarted from the givens. This copy cannot submit an official result.');render();
+  current={...publicState(local),id:'offline',opponent:'Local heuristic',verified:false};$('offline-button').hidden=true;notice(message);render();
   clearInterval(localTimer);localTimer=setInterval(()=>{
     if(!local||local.phase==='finished')return;const ms=Math.floor(performance.now()-localStarted);
     if(ms>=local.config.timeLimitMs){localApply({type:'timeout'});return;}
@@ -181,37 +192,57 @@ function beginOffline(){const copy=current?.givens?{givens:current.givens,human:
 }
 function openReplay(data){replayEvents(data);replay=data;replayMode=true;stream?.close();$('replay-controls').hidden=false;$('replay-slider').max=String(data.events.length);$('replay-slider').value=String(data.events.length);showView('play');scrubReplay(data.events.length);record('replay_opened');}
 function scrubReplay(n){const part={...replay,events:replay.events.slice(0,n),finalState:undefined};const state=replayEvents(part);current={...publicState(state,{reveal:true}),id:'replay',opponent:'Recorded opponent',verified:false};notes=Array(81).fill(0);$('replay-position').textContent=`${n} / ${replay.events.length}`;stateReceived=performance.now();render();$('timer').textContent=time(state.elapsedMs);}
-async function boot(){buildBoards();render();$('leaderboard-date').value=new Date().toISOString().slice(0,10);
+async function loadMe(){me=await api('/api/me');$('connection-label').textContent='Connected';$('identity-label').textContent=me.user?.display_name||'Guest session';$('login').hidden=!!me.user;$('logout').hidden=!me.user;$('telemetry-consent').checked=me.telemetryConsent;$('operator-section').hidden=!me.admin;
+  if(!me.capabilities.discord){$('login').textContent='Discord not configured';$('login').setAttribute('aria-disabled','true');}}
+async function boot(){
+  // Nothing saved here means that no earlier attempt can be waiting on a server that does not answer.
+  const firstVisit=storage.get('jev-current')===null&&storage.get('jev-practice-copy')===null;
+  // Starting a duel clears the notice line, so what the player has to know about this visit is shown again once the board is up.
+  let greeting='';const greet=text=>{greeting=text;notice(text);};
+  buildBoards();render();$('leaderboard-date').value=new Date().toISOString().slice(0,10);
   difficulty=storage.get('jev-difficulty','jev');if(!['easy','normal','hard','jev'].includes(difficulty))difficulty='jev';setDifficulty(difficulty);
   const fragment=new URLSearchParams(location.hash.slice(1));if(fragment.has('launch')){sessionStorage.setItem('jev-launch',fragment.get('launch'));history.replaceState(null,'',location.pathname);}
-  if(fragment.has('login')){notice(fragment.get('login')==='success'?'Signed in with Discord.':'Discord sign-in could not be completed. Practice remains available.');history.replaceState(null,'',location.pathname);}
+  if(fragment.has('login')){greet(fragment.get('login')==='success'?'Signed in with Discord.':'Discord sign-in could not be completed. Practice remains available.');history.replaceState(null,'',location.pathname);}
   if(new URLSearchParams(location.search).has('frame_id')){
     try{activity=await import('/activity.js');bearer=(await activity.signInWithDiscord(api)).token;}
-    catch(e){notice(`Could not sign in through Discord. ${friendly(e)}`,true);}
+    catch(e){greet(`Could not sign in through Discord. ${friendly(e)}`);}
   }
   try{
-    me=await api('/api/me');$('connection-label').textContent='Connected';$('identity-label').textContent=me.user?.display_name||'Guest session';$('login').hidden=!!me.user;$('logout').hidden=!me.user;$('telemetry-consent').checked=me.telemetryConsent;$('operator-section').hidden=!me.admin;
-    if(!me.capabilities.discord){$('login').textContent='Discord not configured';$('login').setAttribute('aria-disabled','true');$('login').addEventListener('click',e=>{e.preventDefault();notice(messages.discord_not_configured);});}
-    const launch=sessionStorage.getItem('jev-launch');if(launch&&me.user){try{await api('/api/context',{method:'POST',body:{launch}});me=await api('/api/me');notice('Verified Discord channel context attached to this session.');sessionStorage.removeItem('jev-launch');}catch(e){notice(friendly(e));sessionStorage.removeItem('jev-launch');}}
-    else if(launch)notice('This personal Discord launch is ready. Sign in with the account that invoked /jev typedoku.');
+    await loadMe();
+    const launch=sessionStorage.getItem('jev-launch');if(launch&&me.user){try{await api('/api/context',{method:'POST',body:{launch}});me=await api('/api/me');greet('Verified Discord channel context attached to this session.');sessionStorage.removeItem('jev-launch');}catch(e){greet(friendly(e));sessionStorage.removeItem('jev-launch');}}
+    else if(launch)greet('This personal Discord launch is ready. Sign in with the account that invoked /jev typedoku.');
     const downgrade=storage.get('jev-downgrade-on-connect');if(downgrade){try{await api(`/api/matches/${downgrade}/reveal`,{method:'POST',body:{}});storage.remove('jev-downgrade-on-connect');}catch{}}
     const last=me.activeMatch?.id||storage.get('jev-current');if(last&&last!=='offline'&&last!=='replay'){try{await resume(last);}catch{storage.remove('jev-current');}}
     if(!current)render();
   }catch(e){$('connection-label').textContent='Offline';$('offline-button').hidden=!storage.get('jev-practice-copy');notice('The server is unreachable. An already loaded puzzle can be continued as an offline practice copy.');}
-  await autoStart();
+  await autoStart(firstVisit,greeting);
 }
 /* Auto-start: the puzzle is playable as soon as the page is, with no click.
    It returns early when an attempt is already running, because boot() has just
    resumed me.activeMatch -- so a reload rejoins the attempt instead of
    forfeiting it, and startGame()'s "an official attempt remains used" confirm
    can never be triggered by a page load.
-   Ranked needs a signed-in account AND the ranked capability, the same gate the
-   player faces by hand. Anything less starts practice, so a page load can never
-   spend the one daily ranked attempt on its own. */
-async function autoStart(){
+   It always opens practice: the daily ranked attempt can be made once, so only
+   the player's own choice may spend it.
+   With no server on a first visit, or a server that refuses a new duel, it
+   starts a local practice board that names its opponent as the heuristic. A
+   saved attempt that the server cannot confirm is left alone, with boot()'s
+   notice and the offline button. */
+async function autoStart(firstVisit,greeting){
   if(busy||(current&&['running','settling'].includes(current.phase)))return;
-  $('mode').value=me?.user&&me?.capabilities?.jev?'ranked':'practice';
-  await startGame();
+  $('mode').value='practice';
+  let reason='The server is unreachable';
+  if(me){
+    const failure=await startGame({auto:true});
+    if(!failure){if(greeting)notice(greeting);return;}
+    // The duel may exist after all (a lost answer), so look before offering anything else, and stop if that cannot be settled.
+    try{await loadMe();if(me.activeMatch){await resume(me.activeMatch.id);notice(greeting);return;}}
+    catch{if(failure.message.startsWith('active_match_exists:')||!(failure.status>=400&&failure.status<500||failure.message==='active_match_limit'))return;}
+    reason=friendly(failure).replace(/\.$/,'');
+  }else if(!firstVisit)return;
+  notes=Array(81).fill(0);
+  playLocally({givens:transformPuzzle(STARTER_PUZZLE),difficulty},'offline-starter',`${greeting?greeting+' ':''}${reason}. This is a local practice board against the heuristic, not Jev, and it is unranked. Start new duel tries the server again.`);
+  $('connection-label').textContent='Offline practice';focusCell(current.givens.findIndex(v=>!v));
 }
 function setDifficulty(d){difficulty=d;storage.set('jev-difficulty',d);for(const b of document.querySelectorAll('[data-difficulty]')){b.classList.toggle('selected',b.dataset.difficulty===d);b.setAttribute('aria-pressed',String(b.dataset.difficulty===d));}}
 // Keyboard focus (Tab, Shift+Tab, skip link) on anything in main is kept clear of the sticky header. Browsers treat an element
@@ -222,7 +253,7 @@ document.addEventListener('focusin',e=>{const t=e.target;if(keyboardFocus&&t ins
 for(const b of document.querySelectorAll('[data-view]'))b.addEventListener('click',()=>showView(b.dataset.view));
 for(const b of document.querySelectorAll('[data-difficulty]'))b.addEventListener('click',()=>setDifficulty(b.dataset.difficulty));
 for(const b of document.querySelectorAll('[data-digit]'))b.addEventListener('click',e=>digit(Number(b.dataset.digit),e.pointerType==='touch'?'touch':'mouse'));
-$('new-game').addEventListener('click',startGame);$('notes').addEventListener('click',toggleNotes);$('erase').addEventListener('click',()=>perform({kind:'clear',cell:selected},'mouse'));$('undo').addEventListener('click',()=>perform({kind:'undo'},'mouse'));
+$('login').addEventListener('click',e=>{if(me&&!me.capabilities.discord){e.preventDefault();notice(messages.discord_not_configured);}});$('new-game').addEventListener('click',()=>startGame());$('notes').addEventListener('click',toggleNotes);$('erase').addEventListener('click',()=>perform({kind:'clear',cell:selected},'mouse'));$('undo').addEventListener('click',()=>perform({kind:'undo'},'mouse'));
 $('human-board').addEventListener('keydown',e=>{const arrows={ArrowLeft:-1,ArrowRight:1,ArrowUp:-9,ArrowDown:9};
   if(Object.hasOwn(arrows,e.key)){e.preventDefault();focusCell(Math.max(0,Math.min(80,selected+arrows[e.key])));return;}
   if(/^[1-9]$/.test(e.key)){e.preventDefault();digit(Number(e.key));}else if(e.key.toLowerCase()==='n'){e.preventDefault();toggleNotes();}else if(['Delete','Backspace'].includes(e.key)){e.preventDefault();perform({kind:'clear',cell:selected});}else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();perform({kind:'undo'});}

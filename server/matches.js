@@ -21,6 +21,10 @@ import { practicePuzzle } from './puzzles.js';
 export const ENGINE_VERSION = 'lazy-schedule-v1';
 export const REPLAY_HASH_ALGORITHM = 'event-chain-sha256-v1';
 const ACTIVE = ['running', 'settling'];
+// The page polls at least every few seconds (a browser may slow a hidden tab to once a minute) and that refreshes last_seen_at. A match
+// that has been silent for longer than this belongs to a closed page: it stays resumable until it is voided, but it does not hold one of
+// the config.maxActive slots. Every page load starts a match, so without this a few dozen short visits would lock everyone else out.
+const LIVE_WITHIN_MS = 90000;
 const cleanAction = a => {
   if (!a || typeof a !== 'object' || Array.isArray(a) || !['set', 'clear', 'undo', 'forfeit'].includes(a.kind)) throw httpError(422, 'invalid_action');
   const allowed = a.kind === 'set' ? ['kind', 'cell', 'digit'] : a.kind === 'clear' ? ['kind', 'cell'] : ['kind'];
@@ -70,9 +74,9 @@ export async function createMatch(env, session, input) {
   const validContext = context && context.expiresAt > now(env) && context.userId === session.user_id ? context : null;
   const id = crypto.randomUUID(), at = now(env), head = await hash(state);
   const statements = [stmt(env, `INSERT INTO matches(id,owner_hash,user_id,challenge_id,guild_id,channel_id,official,create_key,initial_json,state_json,status,revision,head_hash,chain_head,created_at,last_seen_at)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,? WHERE (SELECT COUNT(*) FROM matches WHERE status!='finished')<?`,
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,? WHERE (SELECT COUNT(*) FROM matches WHERE status!='finished' AND last_seen_at>=?)<?`,
     id, session.hash, session.user_id, challenge?.id || null, validContext?.guildId || null, validContext?.channelId || null, mode === 'ranked' ? 1 : 0, requestId,
-    JSON.stringify(initial), JSON.stringify(state), 'ready', head, head, at, at, config.maxActive)];
+    JSON.stringify(initial), JSON.stringify(state), 'ready', head, head, at, at, at - LIVE_WITHIN_MS, config.maxActive)];
   // The single-use attempt tombstone is written in the same atomic batch, and only if the match row was.
   if (attemptKey) statements.push(stmt(env, 'INSERT INTO security_tokens(hash,kind,payload_json,expires_at,used_at) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM matches WHERE id=?)',
     attemptKey, 'attempt', '{}', Date.parse(`${challenge.utc_date}T00:00:00Z`) + 86400000, at, id));

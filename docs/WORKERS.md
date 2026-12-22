@@ -60,6 +60,7 @@ action at `jev.lastActionMs`, its next step is due at `lastActionMs + pacingMs`.
 |---|---|
 | A ready reservation is older than 5 minutes, or its daily challenge day has ended | Voided (`expired_reservation`), no result counted; a ranked attempt stays consumed. Reservations older than 10 minutes are deleted |
 | A running or settling attempt has had no request from its owner for `ABANDONED_AFTER_MS` (default 10 min) | Voided (`abandoned`) the next time the owner touches it or a sweep finds it. The old build voided running matches only at process restart; here there are no restarts, so silence is the equivalent signal |
+| A match has had no request from its owner for 90 seconds | It stays resumable, but no longer counts toward `MAX_ACTIVE_MATCHES`, so closed pages do not keep new players out |
 | The 60-minute limit passes | `timeout` at exactly the limit, after every opponent step that was due before it |
 | Event limit reached | Voided (`event_limit`), 429 |
 | Provider fails, quota exhausted, request budget spent, or answers revealed | Downgraded to practice **before** the heuristic move; decisions are tagged `heuristic_fallback`, never `jev` |
