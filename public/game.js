@@ -1,5 +1,5 @@
 import { validateHuman,PEERS,label,bit,clone } from '/shared/sudoku.js';
-import { createMatchState,advanceState,publicState } from '/shared/match.js';
+import { createMatchState,advanceState,publicState,FIRST_INPUT } from '/shared/match.js';
 import { getJevCandidates,heuristicChoice } from '/shared/sudoku-ai.js';
 import { transformPuzzle,STARTER_PUZZLE } from '/shared/puzzle-transform.js';
 import { makeReplay,replayEvents } from '/shared/replay.js';
@@ -18,6 +18,7 @@ const messages={evidence_too_large:'Full candidate evidence is too large for thi
  csrf_rejected:'Your session changed. Reload the page before making another move.',match_not_running:'This attempt is no longer running.',human_finished:'Your attempt is already complete or expired.',
  opponent_syncing:'The opponent is catching up with the clock. Try that move again in a moment.',new_game_rate_limit:'The practice creation limit has been reached. Continue your current game or retry after the hourly window.',
  active_match_limit:'Every live duel slot is in use right now.',session_required:'This browser did not keep a session for the server.',
+ match_not_found:'This board has expired. Start a new duel.',
  launch_wrong_user:'This launch link belongs to another Discord user. Run /jev typedoku yourself.',
  launch_already_used_or_expired:'This personal launch link is expired or already used. Run /jev typedoku again.'};
 function friendly(e){return messages[e.message]||e.message?.replaceAll('_',' ')||'The request could not be completed.';}
@@ -29,6 +30,11 @@ async function api(path,{method='GET',body}={}){
 }
 function record(name,properties={}){if(!me?.telemetryConsent||local||!current?.id)return;if(telemetry.length<200)telemetry.push({id:uuid(),name,properties});}
 async function flushTelemetry(){if(!telemetry.length||!current?.id||local)return;const batch=telemetry.splice(0,50);try{await api(`/api/matches/${current.id}/telemetry`,{method:'POST',body:{events:batch}});}catch{/* Optional observations never block play or retry forever. */}}
+// The board of a page load is on show but its race has not begun: the first digit or pencil mark starts the clock, the opponent and, where Jev
+// is configured, the first paid call. A match in progress is one that takes the player's entries.
+const untouched=()=>!replayMode&&current?.phase==='ready'&&!!current.givens;
+const inProgress=()=>!!current&&(['running','settling'].includes(current.phase)||untouched());
+const FIRST_INPUT_NOTE='Your first digit or pencil mark starts the race.';
 function saveNotes(){if(current?.id)storage.set(`jev-notes:${current.id}`,notes);}
 // Keyboard focus must never sit under a sticky or fixed overlay (WCAG 2.4.11): the header, the phone-sized sticky opponent
 // heading, and the notice / result banner that are pinned to the bottom on short screens. Scroll the window just enough to keep
@@ -68,17 +74,17 @@ function render(){
   const clueCount=p?.givens?.filter(Boolean).length||0,empty=p?.givens?81-clueCount:0;
   const h=p?.human?.values?.filter(Boolean).length-clueCount||0,j=(p?.jev?.filled??0)-clueCount||0;
   for(const [prefix,count]of [['human',h],['jev',j]]){$(`${prefix}-progress`).textContent=`${Math.max(0,count)} / ${empty} cells`;$(`${prefix}-percent`).textContent=empty?`${Math.round(count/empty*100)}%`:'0%';$(`${prefix}-progressbar`).value=empty?count/empty*100:0;}
-  $('timer').textContent=time(elapsed());$('phase-label').textContent=replayMode?'REPLAY':p?.phase==='running'?'RACE IN PROGRESS':p?.phase==='settling'?'CHECKING FINISH':p?.phase==='finished'?'DUEL COMPLETE':'READY TO PLAY';
+  $('timer').textContent=time(elapsed());$('phase-label').textContent=replayMode?'REPLAY':p?.phase==='running'?'RACE IN PROGRESS':p?.phase==='settling'?'CHECKING FINISH':p?.phase==='finished'?'DUEL COMPLETE':untouched()?'YOUR MOVE STARTS THE RACE':'READY TO PLAY';
   $('eligibility-label').textContent=p?.eligibility==='ranked'?'Daily ranked':p?.eligibility==='void'?'Void':'Practice';
   $('puzzle-caption').textContent=p?.givens?`${clueCount} clues · ${p.config.difficulty[0].toUpperCase()+p.config.difficulty.slice(1)} · ${p.config.puzzleBand||'standard'}`:'Classic 9 × 9 · one correct solution';
   const opponent=p?.opponent||(me?.capabilities?.jev?'Jev':'Local heuristic');$('opponent-name').textContent=opponent;
   $('opponent-badge').textContent=opponent==='Jev'?'STRUCTURED AI':'HEURISTIC';
   $('opponent-subtitle').textContent=p?.jev?.hidden?'Your opponent’s digits stay concealed.':opponent==='Jev'?'Structured decisions. Validated moves.':'Practice opponent · not a live Jev model';
-  $('jev-status').textContent={thinking:'Evaluating candidates',ready:'Decision ready · pacing',finished:'Grid completed',stalled:'No available deduction',readyToPlay:'Awaiting a puzzle'}[p?.jev?.status||'readyToPlay']||'Awaiting a puzzle';
+  $('jev-status').textContent=untouched()?'Waiting for your first move':{thinking:'Evaluating candidates',ready:'Decision ready · pacing',finished:'Grid completed',stalled:'No available deduction',readyToPlay:'Awaiting a puzzle'}[p?.jev?.status||'readyToPlay']||'Awaiting a puzzle';
   const d=p?.decision;$('jev-candidates').textContent=fmt(d?.candidateCount,0);$('jev-confidence').textContent=pct(d?.confidence);$('jev-latency').textContent=d?.latencyMs===null||d?.latencyMs===undefined?'—':`${fmt(d.latencyMs,0)} ms`;
   $('jev-technique').textContent=d?.technique?.replaceAll('_',' ')||'—';$('decision-note').textContent=d?.source?`Source: ${d.source.replaceAll('_',' ')}. Confidence is not Sudoku accuracy.`:'Model confidence is not a measure of Sudoku accuracy.';
-  const editable=p&&['running','settling'].includes(p.phase)&&p.human?.finishMs===null&&!replayMode;
-  $('give-up').disabled=!editable;$('erase').disabled=!editable||busy;$('undo').disabled=!editable||!p.human?.canUndo||busy;$('notes').disabled=!editable;
+  const editable=inProgress()&&p.human?.finishMs===null&&!replayMode;
+  $('give-up').disabled=!editable||untouched();$('erase').disabled=!editable||busy;$('undo').disabled=!editable||!p.human?.canUndo||busy;$('notes').disabled=!editable;
   for(const button of document.querySelectorAll('[data-digit]'))button.disabled=!editable||busy;
   $('reveal').hidden=!(p?.eligibility==='ranked'&&p.phase!=='finished'&&p.phase!=='ready');
   $('replay-button').disabled=!p||p.phase!=='finished'||replayMode;
@@ -111,18 +117,19 @@ function connectStream(id){
   pollTimer=setTimeout(tick,1000);
 }
 function leaveLocal(){local=null;clearInterval(localTimer);}
-async function resume(id){const p=await api(`/api/matches/${id}`);leaveLocal();reportMatchId=id;notes=storage.get(`jev-notes:${id}`,Array(81).fill(0));if(!Array.isArray(notes)||notes.length!==81)notes=Array(81).fill(0);acceptState(p);
+async function resume(id){const p=await api(`/api/matches/${id}`);leaveLocal();reportMatchId=id;notes=storage.get(`jev-notes:${id}`,Array(81).fill(0));if(!Array.isArray(notes)||notes.length!==81)notes=Array(81).fill(0);acceptState(p);if(untouched())return;
   if(p.phase==='ready'){acceptState(await api(`/api/matches/${id}/start`,{method:'POST',body:{}}));}connectStream(id);
 }
-// `auto` is the start made by a page load: no countdown, because the player is already waiting. Returns the error when no duel could start.
+// `auto` is the start made by a page load: no countdown, because the player is already waiting, and no race until the player's first input. Returns the error when no duel could start.
 async function startGame({auto=false}={}){if(busy)return null;if(current&&['running','settling'].includes(current.phase)&&!confirm('End your current attempt and start a new duel? An official attempt remains used.'))return null;
   busy=true;$('new-game').disabled=true;notice('');let failure=null;
   try{
     if(!me)await loadMe();
     if(current&&['running','settling'].includes(current.phase)){if(local){/* Replaced below, once the server has answered with a duel. */}else if(current.human.finishMs===null)await api(`/api/matches/${current.id}/actions`,{method:'POST',body:{requestId:uuid(),expectedHumanRevision:current.human.revision,action:{kind:'forfeit'}}});else throw new Error('Wait for your current finish bucket to close.');}
     await flushTelemetry();
-    const p=await api('/api/matches',{method:'POST',body:{requestId:uuid(),difficulty,mode:$('mode').value}});leaveLocal();replayMode=false;$('replay-controls').hidden=true;stream?.close();current=p;notes=Array(81).fill(0);reportMatchId=p.id;acceptState(p);
-    if(!auto)for(const count of [3,2,1]){$('new-game').textContent=String(count);await new Promise(resolve=>setTimeout(resolve,450));}
+    const p=await api('/api/matches',{method:'POST',body:{requestId:uuid(),difficulty,mode:$('mode').value,...(auto?{clock:FIRST_INPUT}:{})}});leaveLocal();replayMode=false;$('replay-controls').hidden=true;stream?.close();current=p;notes=Array(81).fill(0);reportMatchId=p.id;acceptState(p);
+    if(auto){focusCell(current.givens.findIndex(v=>!v));return null;}
+    for(const count of [3,2,1]){$('new-game').textContent=String(count);await new Promise(resolve=>setTimeout(resolve,450));}
     acceptState(await api(`/api/matches/${p.id}/start`,{method:'POST',body:{}}));connectStream(p.id);focusCell(current.givens.findIndex(v=>!v));
     if(!me.capabilities.jev)notice('Live Jev is not configured. This duel uses the local heuristic and is unranked.');
   }catch(e){failure=e;notice(friendly(e),true);
@@ -132,9 +139,9 @@ async function startGame({auto=false}={}){if(busy)return null;if(current&&['runn
 }
 function flashConflict(i){const cell=$('human-board').querySelector(`[data-cell="${i}"]`);if(!cell)return;cell.classList.remove('conflict');void cell.offsetWidth;cell.classList.add('conflict');setTimeout(()=>cell.classList.remove('conflict'),1600);}
 async function perform(action,method='keyboard'){
-  if(!current||busy||replayMode||!['running','settling'].includes(current.phase)||current.human?.finishMs!==null)return;
+  if(!inProgress()||busy||replayMode||current.human?.finishMs!==null)return;
   try{validateHuman({values:current.human.values,undo:current.human.canUndo?[{}]:[]},current.givens,action);}catch(e){if(e.message==='local_conflict'){record('local_conflict',{cell:action.cell});flashConflict(action.cell);}notice(friendly(e),true);return;}
-  record('input_method',{method});busy=true;const started=performance.now();render();
+  record('input_method',{method});busy=true;const started=performance.now(),first=untouched();render();
   try{
     if(local)localApply({type:'human',action});else{
       const requestId=uuid();let p;
@@ -145,10 +152,12 @@ async function perform(action,method='keyboard'){
     }
     if(action.kind==='set'){notes[action.cell]=0;saveNotes();}notice('');
   }catch(e){notice(friendly(e),true);if(e.message==='stale_human_revision')acceptState(await api(`/api/matches/${current.id}`));if(!e.status){$('connection-label').textContent='Offline';$('offline-button').hidden=false;}}
-  finally{busy=false;render();}
+  finally{busy=false;if(first&&current.phase!=='ready')connectStream(current.id);render();}
 }
-function digit(d,method='keyboard'){if(!current||replayMode||!['running','settling'].includes(current.phase)||current.human.finishMs!==null)return;
-  if(noteMode&&!current.givens[selected]&&!current.human.values[selected]){const removing=!!(notes[selected]&bit(d));notes[selected]^=bit(d);record(removing?'note_removed':'note_added',{cell:selected});saveNotes();render();}else perform({kind:'set',cell:selected,digit:d},method);
+// Studying the board with pencil marks is playing too, so a mark starts the race as a digit does.
+async function startOnNote(){const id=current.id;try{const p=await api(`/api/matches/${id}/start`,{method:'POST',body:{}});if(current?.id===id&&untouched()){acceptState(p);notice('');connectStream(id);}}catch(e){notice(friendly(e),true);}}
+function digit(d,method='keyboard'){if(!inProgress()||replayMode||current.human.finishMs!==null)return;
+  if(noteMode&&!current.givens[selected]&&!current.human.values[selected]){const removing=!!(notes[selected]&bit(d));notes[selected]^=bit(d);record(removing?'note_removed':'note_added',{cell:selected});saveNotes();render();if(untouched()&&!busy)startOnNote();}else perform({kind:'set',cell:selected,digit:d},method);
 }
 function toggleNotes(){noteMode=!noteMode;$('notes').setAttribute('aria-pressed',String(noteMode));updateSelection();}
 function showView(view){currentView=view;for(const panel of document.querySelectorAll('.view'))panel.hidden=panel.id!==`view-${view}`;for(const button of document.querySelectorAll('[data-view]'))button.classList.toggle('active',button.dataset.view===view);
@@ -172,7 +181,7 @@ function localApply(event){const e={...event,ms:Math.max(local.elapsedMs,Math.fl
 function beginOffline(){const copy=current?.givens?{givens:current.givens,human:current.human.values,difficulty:current.config.difficulty}:storage.get('jev-practice-copy');
   if(!copy?.givens){notice('There is no loaded puzzle to continue offline.');return;}
   if(!confirm('Create a separate unranked offline copy? Your existing server attempt keeps its original clock. The local opponent restarts from the givens.'))return;
-  const oldId=current?.id;if(oldId&&oldId!=='offline')storage.set('jev-downgrade-on-connect',oldId);
+  const oldId=current?.id;if(oldId&&oldId!=='offline'&&current.phase!=='ready')storage.set('jev-downgrade-on-connect',oldId);
   playLocally(copy,'offline-copy','Separate offline practice copy. The opponent restarted from the givens. This copy cannot submit an official result.');$('connection-label').textContent='Offline copy';
 }
 // A race that runs only in this page, against the local heuristic. It touches no server match and stores nothing.
@@ -218,6 +227,8 @@ async function boot(){
   await autoStart(firstVisit,greeting);
 }
 /* Auto-start: the puzzle is playable as soon as the page is, with no click.
+   The clock, the opponent and any Jev call wait for the player's first input,
+   so a page that is only opened, reloaded or left alone costs nothing.
    It returns early when an attempt is already running, because boot() has just
    resumed me.activeMatch -- so a reload rejoins the attempt instead of
    forfeiting it, and startGame()'s "an official attempt remains used" confirm
@@ -229,14 +240,15 @@ async function boot(){
    saved attempt that the server cannot confirm is left alone, with boot()'s
    notice and the offline button. */
 async function autoStart(firstVisit,greeting){
-  if(busy||(current&&['running','settling'].includes(current.phase)))return;
+  if(untouched()){focusCell(current.givens.findIndex(v=>!v));notice([greeting,FIRST_INPUT_NOTE].filter(Boolean).join(' '));return;}
+  if(busy||inProgress())return;
   $('mode').value='practice';
   let reason='The server is unreachable';
   if(me){
     const failure=await startGame({auto:true});
-    if(!failure){if(greeting)notice(greeting);return;}
+    if(!failure){notice([greeting,untouched()&&FIRST_INPUT_NOTE,!me.capabilities.jev&&'Live Jev is not configured, so the opponent is the local heuristic and the duel is unranked.'].filter(Boolean).join(' '));return;}
     // The duel may exist after all (a lost answer), so look before offering anything else, and stop if that cannot be settled.
-    try{await loadMe();if(me.activeMatch){await resume(me.activeMatch.id);notice(greeting);return;}}
+    try{await loadMe();if(me.activeMatch){await resume(me.activeMatch.id);notice([greeting,untouched()&&FIRST_INPUT_NOTE].filter(Boolean).join(' '));return;}}
     catch{if(failure.message.startsWith('active_match_exists:')||!(failure.status>=400&&failure.status<500||failure.message==='active_match_limit'))return;}
     reason=friendly(failure).replace(/\.$/,'');
   }else if(!firstVisit)return;

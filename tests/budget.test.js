@@ -5,6 +5,7 @@ import { environment, client, modelFetch } from './helpers.js';
 import { makeAdapter } from '../server/matches.js';
 import { resetSweepGate } from '../server/maintenance.js';
 import { hash } from '../server/util.js';
+import { PEERS } from '../public/shared/sudoku.js';
 // Workers Free allows 50 database queries per invocation. These tests count every statement each invocation issues (a batch counts
 // once per statement, the conservative reading) so the opponent-step budgets, the lazy sweep and the write paths cannot silently
 // grow past it. The ceiling asserted is 45, leaving headroom for the request-log write.
@@ -43,6 +44,8 @@ test('the write paths and the sweep each stay under the query ceiling', async ()
   usage.start = (await measured(env, tally, x, () => x.start(id))).used;
   env.clock.advance(300); const st = (await x.poll(id)).body, cell = st.givens.findIndex(v => !v);
   usage.action = (await measured(env, tally, x, () => x.act(id, 0, { kind: 'set', cell, digit: [1, 2, 3, 4, 5, 6, 7, 8, 9].find(d => !st.givens.some((g, i) => g === d && (Math.floor(i / 9) === Math.floor(cell / 9) || i % 9 === cell % 9 || Math.floor(i / 27) * 3 + Math.floor(i % 9 / 3) === Math.floor(cell / 27) * 3 + Math.floor(cell % 9 / 3)))) }))).used;
+  const y = await client(env), waiting = (await y.create({ difficulty: 'jev', clock: 'first-input' })).body, empty = waiting.givens.indexOf(0);
+  usage.firstInput = (await measured(env, tally, y, async () => { const r = await y.act(waiting.id, 0, { kind: 'set', cell: empty, digit: [1, 2, 3, 4, 5, 6, 7, 8, 9].find(d => !PEERS[empty].some(i => waiting.givens[i] === d)) }); assert.equal(r.status, 200); return r; })).used;
   env.clock.advance(50);
   usage.forfeitAndFinalize = (await measured(env, tally, x, () => x.act(id, 1, { kind: 'forfeit' }))).used;
   for (let i = 0; i < 40; i++) { await env.DB.prepare('INSERT INTO operations(name,properties_json,created_at) VALUES(?,?,?)').bind('old', '{}', 1).run(); await env.DB.prepare('INSERT INTO quotas VALUES(?,?,?)').bind(`stale${i}`, 1, 1).run(); }

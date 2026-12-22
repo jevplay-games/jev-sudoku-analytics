@@ -114,7 +114,7 @@ Browser mutations use `application/json`, a same-origin `Origin`, the HttpOnly s
 | `POST /api/logout` | Revoke current session. |
 | `POST /api/discord/interactions` | Signature-verified ping or `/jev typedoku`; ephemeral personal launch link. |
 | `POST /api/context` | `{launch}`; redeem signed user-bound context once. |
-| `POST /api/matches` | `{requestId,difficulty,mode}`; reserve server-selected puzzle. Givens are withheld until start. |
+| `POST /api/matches` | `{requestId,difficulty,mode,clock?}`; reserve server-selected puzzle. Givens are withheld until start, except with `clock: "first-input"` (practice only): the board is returned at once and the first action or `/start` begins the race. |
 | `POST /api/matches/:id/start` | `{}`; start owner match and return first board snapshot. |
 | `POST /api/matches/:id/actions` | `{requestId,expectedHumanRevision,action}`; validate and record owner edit. |
 | `GET /api/matches/:id` | Owner-only public snapshot. This is the poll: it also applies any opponent step that has become due (bounded per request). |
@@ -167,7 +167,7 @@ The Worker uses no Node built-ins and there are zero npm dependencies. Modules a
 
 Offline continuation operates only after loading the application and creates a separate, explicitly unranked local copy. It is not an installable offline PWA. Its heuristic opponent restarts from the givens. Restored server attempts are downgraded before any official continuation.
 
-Loading the page starts a practice race at once, or rejoins the one in progress. Ranked play always needs the player's own choice. On a first visit with no reachable server, or when the server refuses a new race, the page starts a local practice board from one bundled pool puzzle (`public/shared/puzzle-transform.js`), labeled as the heuristic. If this browser has a saved attempt that the server cannot confirm, nothing is started and the offline button is offered instead.
+Loading the page shows a practice board at once, or rejoins the race in progress. The clock, the opponent and any provider call wait for the player's first digit or pencil mark, so a page that is only opened, reloaded or left alone costs nothing. That leaves the player free to study the board first, which is why the match configuration records `clock: "first-input"`. "Start new duel" keeps its countdown and starts the clock itself. Ranked play always needs the player's own choice. On a first visit with no reachable server, or when the server refuses a new race, the page starts a local practice board from one bundled pool puzzle (`public/shared/puzzle-transform.js`), labeled as the heuristic. If this browser has a saved attempt that the server cannot confirm, nothing is started and the offline button is offered instead.
 
 Prepared unique daily puzzles are not overwritten. Advanced logical techniques exist, but the two-family smoke benchmark does not calibrate human difficulty or establish which profile is faster. Stronger techniques can consume more paced elementary actions.
 
