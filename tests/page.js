@@ -13,7 +13,7 @@ class Element {
   constructor(tag) { Object.assign(this, {tagName: tag.toUpperCase(), childNodes: [], parentNode: null, attributes: {}, dataset: {}, listeners: {}, hidden: false, disabled: false, checked: false, title: '', style: {setProperty() {}}, clientWidth: 300}); }
   get children() { return this.childNodes.filter(n => n instanceof Element); }
   get className() { return this.attributes.class ?? ''; } set className(v) { this.attributes.class = String(v); }
-  get id() { return this.attributes.id ?? ''; }
+  get id() { return this.attributes.id ?? ''; } set id(v) { this.attributes.id = String(v); }
   get classList() {
     const el = this, read = () => new Set(el.className.split(/\s+/).filter(Boolean)), write = s => { el.className = [...s].join(' '); };
     return {contains: c => read().has(c), add(...cs) { const s = read(); cs.forEach(c => s.add(c)); write(s); }, remove(...cs) { const s = read(); cs.forEach(c => s.delete(c)); write(s); },
@@ -66,13 +66,13 @@ export function browser() {
  * timer delays; `sdk` is module source that stands in for the vendored Discord SDK.
  */
 export async function openPage({origin, send, client = browser(), hash = '', search = '', confirm = () => true, speed = 1, sdk = null}) {
-  const root = parse(readFileSync(join(publicDir, 'index.html'), 'utf8')), byId = id => root.querySelector(`#${id}`), requests = [], confirms = [], timers = new Set(), inFlight = new Set(), never = new Promise(() => {}); let closed = false;
+  const root = parse(readFileSync(join(publicDir, 'index.html'), 'utf8')), byId = id => root.querySelector(`#${id}`), requests = [], confirms = [], timers = new Set(), inFlight = new Set(), never = new Promise(() => {}); let closed = false; const windowListeners = {};
   Object.defineProperty(Element.prototype, 'ownerDocument', {configurable: true, get: () => document});
-  const document = {body: root.querySelector('body'), documentElement: root.querySelector('html'), hidden: false, listeners: {}, activeElement: null, getElementById: byId, createElement: tag => new Element(tag), createTextNode: String,
+  const document = {body: root.querySelector('body'), documentElement: root.querySelector('html'), hidden: false, listeners: {}, activeElement: null, getElementById: byId, createElement: tag => new Element(tag), createElementNS: (ns, tag) => new Element(tag), createTextNode: String,
     querySelector: s => root.querySelector(s), querySelectorAll: s => root.querySelectorAll(s), addEventListener: Element.prototype.addEventListener, removeEventListener: Element.prototype.removeEventListener};
   const timer = kind => (fn, ms, ...args) => { if (closed) return 0; const t = globals[kind].value(fn, ms / speed, ...args); timers.add(t); return t; };
-  const values = {document, Node: Element, Element, localStorage: client.localStorage, sessionStorage: client.sessionStorage, location: {hash, search, pathname: '/', reload() {}}, history: {replaceState() {}},
-    innerHeight: 800, innerWidth: 1200, scrollBy() {}, addEventListener() {}, getComputedStyle: () => ({position: 'static', getPropertyValue: () => '#000000'}), requestAnimationFrame: fn => fn(),
+  const values = {document, Node: Element, Element, localStorage: client.localStorage, sessionStorage: client.sessionStorage, location: {hash, search, pathname: '/', reload() {}}, history: {replaceState() {}, pushState(state, title, url) { values.location.hash = url.includes('#') ? url.slice(url.indexOf('#')) : ''; }},
+    innerHeight: 800, innerWidth: 1200, scrollBy() {}, scrollTo() {}, addEventListener: (type, fn) => { (windowListeners[type] ??= []).push(fn); }, getComputedStyle: () => ({position: 'static', getPropertyValue: () => '#000000'}), requestAnimationFrame: fn => fn(),
     confirm: text => { confirms.push(text); return confirm(text); }, prompt: () => null, setInterval: null, setTimeout: null,
     // A closed page never hears back, so whatever it was doing stops there instead of running on into the next page.
     async fetch(path, options = {}) {
@@ -93,7 +93,7 @@ export async function openPage({origin, send, client = browser(), hash = '', sea
   for (const name of readdirSync(publicDir).filter(f => f.endsWith('.js'))) writeFileSync(join(dir, name), readFileSync(join(publicDir, name), 'utf8').replace(/(from\s*|import\()'\//g, `$1'${base}/`));
   if (sdk) { mkdirSync(join(dir, 'vendor')); writeFileSync(join(dir, 'vendor/discord-embedded-app-sdk.js'), sdk); }
   await import(`${base}/game.js`);
-  const page = {$: byId, document, requests, confirms, client, cell: i => root.querySelector(`[data-cell="${i}"]`), text: id => byId(id).textContent,
+  const page = {$: byId, document, requests, confirms, client, back() { values.location.hash = values.location.hash ? '' : '#reports'; for (const fn of windowListeners.popstate ?? []) fn({}); }, cell: i => root.querySelector(`[data-cell="${i}"]`), text: id => byId(id).textContent,
     posts: path => requests.filter(r => r.method === 'POST' && r.path.endsWith(path)),
     async until(check, what = 'condition') { for (let i = 0; i < 400; i++) { if (check()) return; await new Promise(r => globals.setTimeout.value(r, 5)); } throw new Error(`Timed out waiting for ${what}; notice: ${byId('notice').textContent}`); },
     async close() { if (closed) return; closed = true; for (const t of timers) clearTimeout(t); for (const k of ['setInterval', 'setTimeout', 'fetch']) Object.defineProperty(globalThis, k, globals[k]); rmSync(dir, {recursive: true, force: true}); await Promise.allSettled([...inFlight]); }};

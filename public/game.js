@@ -4,14 +4,18 @@ import { getJevCandidates,heuristicChoice } from '/shared/sudoku-ai.js';
 import { transformPuzzle,STARTER_PUZZLE } from '/shared/puzzle-transform.js';
 import { makeReplay,replayEvents } from '/shared/replay.js';
 import { analyzeMatch,toCsv } from '/shared/analytics.js';
+import { createReports } from '/reports.js';
 import { el,fmt,pct,time,table,renderMatchAnalytics,renderProfile,renderOperator } from '/analytics-ui.js';
 const $=id=>document.getElementById(id),uuid=()=>crypto.randomUUID();
-let me=null,current=null,selected=0,noteMode=false,difficulty='jev',notes=Array(81).fill(0),stream=null,busy=false,currentView='play';
+let me=null,current=null,selected=0,noteMode=false,difficulty='jev',notes=Array(81).fill(0),stream=null,busy=false,currentView='play',reportView='overview',booted=null;
 let stateReceived=performance.now(),report=null,telemetry=[],focusStart=performance.now(),hiddenAt=null,leaderboardCursor=null;
 let local=null,localEvents=[],localInitial=null,localTimer=null,localStarted=0,replay=null,replayMode=false,reportMatchId=null;
 const storage={get:(key,fallback=null)=>{try{const value=localStorage.getItem(key);return value===null?fallback:JSON.parse(value);}catch{return fallback;}},set:(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value));}catch{}},remove:key=>{try{localStorage.removeItem(key);}catch{}}};
 function notice(text,error=false){$('notice').hidden=!text;$('notice').textContent=text||'';if(error)$('live-announcement').textContent=text;}
-const messages={evidence_too_large:'Full candidate evidence is too large for this view; use the replay download.',discord_not_configured:'Discord sign-in is not configured on this host. Practice remains available.',ranked_requires_jev:'Ranked games require a configured live Jev service.',discord_login_required:'Sign in with Discord to start an official daily attempt.',
+const messages={log_available_after_match:'The Jev log opens when the match is over.',match_not_owned:'Only the player of this match can open it.',decision_not_found:'That step is not in the record.',player_not_found:'That player has no verified ranked completion in this view.',
+ expected_step_is_jev_choice:'That is the step Jev chose. Pick the step you expected instead.',expected_step_not_available:'Pick a step that was available in this position.',reason_required:'Say in a few words why your step is better.',not_reportable:'This step cannot be reported as a Jev decision.',
+ daily_puzzle_still_open:'This daily puzzle is still open to others. The evidence file opens when the UTC day is over.',analytics_rate_limit:'That was a lot of reports in one minute. Try again shortly.',
+ evidence_too_large:'Full candidate evidence is too large for this view; use the replay download.',discord_not_configured:'Discord sign-in is not configured on this host. Practice remains available.',ranked_requires_jev:'Ranked games require a configured live Jev service.',discord_login_required:'Sign in with Discord to start an official daily attempt.',
  daily_challenge_not_published:'The operator has not published today’s challenge for this difficulty.',official_attempt_already_used:'Your official attempt for this difficulty and UTC day has already been used.',
  local_conflict:'That digit conflicts with a row, column, or box.',immutable_clue:'Starting clues cannot be changed.',no_change:'That cell already has this value.',nothing_to_undo:'There is nothing to undo.',
  stale_human_revision:'The board changed in another tab. Your latest server board has been restored.',fresh_discord_context_required:'Open a fresh personal link from /jev typedoku in the relevant Discord channel.',
@@ -96,6 +100,7 @@ function render(){
     $('result-banner').className=`result-banner jv-plaque ${p.eligibility==='void'?'is-draw':p.outcome==='human'?'is-win':p.outcome==='draw'?'is-draw':'is-loss'}`;
     $('result-banner').textContent=`${label}. ${p.human?.finishMs!==null?`Your time: ${time(p.human.finishMs)}. `:''}${p.eligibility==='ranked'?'Server-verified ranked result.':`Unranked ${p.eligibility==='void'?'void':'practice'} result.`}`;
   }else if(p?.jev?.finishMs!==null&&p?.jev?.finishMs!==undefined&&p?.human?.finishMs===null){$('result-banner').hidden=false;$('result-banner').textContent=`${opponent} finished first. Complete your board to record your solve time.`;}
+  $('race-text').textContent=p?.phase==='finished'?`Your last race is over. ${$('result-banner').textContent}`:untouched()?'Your board is ready. The race starts with your first move.':inProgress()?`Your race is still running. You ${Math.max(0,h)}, opponent ${Math.max(0,j)} of ${empty} cells.`:'Your game is waiting.';
   if(p?.opponent==='Heuristic fallback')notice('Jev is unavailable. This game is continuing against the heuristic and will not count toward ranked results.');
 }
 function acceptState(p){if(replayMode)return;if(current&&current.id===p.id&&p.sequence<current.sequence)return;current=p;stateReceived=performance.now();storage.set('jev-current',p.id);if(p.givens)storage.set('jev-practice-copy',{givens:p.givens,human:p.human?.values,difficulty:p.config.difficulty});render();}
@@ -160,21 +165,27 @@ function digit(d,method='keyboard'){if(!inProgress()||replayMode||current.human.
   if(noteMode&&!current.givens[selected]&&!current.human.values[selected]){const removing=!!(notes[selected]&bit(d));notes[selected]^=bit(d);record(removing?'note_removed':'note_added',{cell:selected});saveNotes();render();if(untouched()&&!busy)startOnNote();}else perform({kind:'set',cell:selected,digit:d},method);
 }
 function toggleNotes(){noteMode=!noteMode;$('notes').setAttribute('aria-pressed',String(noteMode));updateSelection();}
-function showView(view){currentView=view;for(const panel of document.querySelectorAll('.view'))panel.hidden=panel.id!==`view-${view}`;for(const button of document.querySelectorAll('[data-view]'))button.classList.toggle('active',button.dataset.view===view);
+// Play and Reports are the two top-level views. Reports covers the board and leaves the race alone: polling, notes and the clock carry on.
+function showView(view,{push=true}={}){if(view==='reports')view=reportView;const inReports=view!=='play',moved=inReports!==(currentView!=='play');currentView=view;if(inReports)reportView=view;
+  for(const panel of document.querySelectorAll('.view'))panel.hidden=panel.id!==`view-${view}`;$('view-reports').hidden=!inReports;$('report-filters').hidden=!reports.tabs.includes(view);
+  for(const b of document.querySelectorAll('[data-view][aria-current]')){const on=(b.dataset.view==='reports')===inReports;b.classList.toggle('active',on);b.setAttribute('aria-current',on?'page':'false');}
+  for(const tab of document.querySelectorAll('[role=tab]')){const on=tab.dataset.view===reportView;tab.setAttribute('aria-selected',String(on));tab.tabIndex=on?0:-1;}
+  $('skip-link').setAttribute('href',inReports?'#reports-title':'#human-board');$('skip-link').textContent=inReports?'Skip to reports':'Skip to game';
+  if(moved){if(push)try{history.pushState(null,'',`${location.pathname}${location.search}${inReports?'#reports':''}`);}catch{/* A page without an address of its own still switches. */}window.scrollTo?.(0,0);}
   // The scroll offset is kept across views, so a long view can leave the next one's heading above the viewport or under the
   // sticky header; scroll-margin-top on .view in game.css makes scrollIntoView stop below the header.
   // The check runs again once the view's data has rendered: scroll anchoring can move the page while that content loads.
   const reveal=()=>{const shown=$(`view-${view}`),header=document.querySelector('.jv-header');if(currentView===view&&shown&&shown.getBoundingClientRect().top<(header?header.getBoundingClientRect().bottom:0))shown.scrollIntoView({block:'start'});};
   reveal();let loading=null;
-  if(view==='analytics'){record('analysis_opened');loading=loadAnalytics();}if(view==='leaderboards')loading=loadLeaderboard();if(view==='profile')loading=loadProfile();
+  if(view==='analytics'){record('analysis_opened');loading=loadAnalytics();}if(view==='leaderboards')loading=loadLeaderboard();if(view==='profile')loading=loadProfile();if(reports.tabs.includes(view))loading=reports.show(view);
   if(loading)loading.then(()=>requestAnimationFrame(reveal),()=>{});}
 // On-screen views omit the per-decision candidate evidence (about a megabyte for a long game); the JSON download asks for all of it.
-async function loadAnalytics(full=false){try{if(full&&!local&&(reportMatchId||current?.id)){try{report=await api(`/api/matches/${reportMatchId||current.id}/analytics`);renderMatchAnalytics($('analytics-content'),report);return;}catch(e){if(e.message!=='evidence_too_large')throw e;full=false;notice('This game is too long for the full candidate evidence in the summary. It is included in the replay download.');}}if(local){report=analyzeMatch(localInitial,localEvents,[],{elapsedMs:elapsed()});}else if(reportMatchId||current?.id)report=await api(`/api/matches/${reportMatchId||current.id}/analytics${full?'':'?evidence=omit'}`);else report=null;renderMatchAnalytics($('analytics-content'),report);}catch(e){$('analytics-content').replaceChildren(el('div','empty-state jv-empty',friendly(e)));}}
+async function loadAnalytics(full=false){try{if(full&&!local&&(reportMatchId||current?.id)){try{report=await api(`/api/matches/${reportMatchId||current.id}/analytics`);renderMatchAnalytics($('analytics-content'),report);return;}catch(e){if(e.message!=='evidence_too_large')throw e;full=false;notice('This game is too long for the full candidate evidence in the summary. It is included in the replay download.');}}if(local){report=analyzeMatch(localInitial,localEvents,[],{elapsedMs:elapsed()});}else if(reportMatchId||current?.id)report=await api(`/api/matches/${reportMatchId||current.id}/analytics${full?'':'?evidence=omit'}`);else report=null;renderMatchAnalytics($('analytics-content'),report);$('analytics-log').hidden=!!local||!report?.complete;}catch(e){$('analytics-log').hidden=true;$('analytics-content').replaceChildren(el('div','empty-state jv-empty',friendly(e)));}}
 function download(name,content,type='application/json'){const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function exportAll(){let offset=0,first=null;const matches=[];for(;;){const page=await api(`/api/me/export?offset=${offset}`);first||=page;matches.push(...page.matches);if(page.nextOffset===null)break;offset=page.nextOffset;}return {exportVersion:first.exportVersion,generatedAt:first.generatedAt,matches};}
 async function loadLeaderboard(next=false){try{const p=new URLSearchParams({scope:$('leaderboard-scope').value,date:$('leaderboard-date').value,difficulty:$('leaderboard-difficulty').value});if(next&&leaderboardCursor)p.set('cursor',leaderboardCursor);
   const data=await api(`/api/leaderboard?${p}`);leaderboardCursor=data.nextCursor;$('leaderboard-next').hidden=!leaderboardCursor;
-  $('leaderboard-content').replaceChildren(data.entries.length?table(['Rank','Player','Human time','Race winner'],data.entries.map(r=>[r.rank,r.display_name,time(r.seconds*1000),r.winner==='human'?'Human':r.winner==='jev'?'Jev':'Draw'])):el('div','empty-state jv-empty',data.published?'No eligible completions yet.':'No challenge has been published for this date and difficulty.'));
+  $('leaderboard-content').replaceChildren(data.entries.length?table(['Rank','Player','Human time','Race winner'],data.entries.map(r=>[r.rank,r.you?`${r.display_name} (you)`:r.display_name,time(r.seconds*1000),r.winner==='human'?'Human':r.winner==='jev'?'Jev':'Draw'])):el('div','empty-state jv-empty',data.published?'No eligible completions yet.':'No challenge has been published for this date and difficulty.'));
   }catch(e){$('leaderboard-content').replaceChildren(el('div','empty-state jv-empty',friendly(e)));$('leaderboard-next').hidden=true;}}
 async function loadProfile(){try{const data=await api('/api/analytics/me');renderProfile($('profile-content'),data,id=>{reportMatchId=id;showView('analytics');});}catch(e){$('profile-content').replaceChildren(el('div','empty-state jv-empty',friendly(e)));}}
 function localApply(event){const e={...event,ms:Math.max(local.elapsedMs,Math.floor(performance.now()-localStarted)),sequence:local.sequence+1};local=advanceState(local,e);localEvents.push(e);current={...publicState(local),id:'offline',opponent:'Local heuristic',verified:false};stateReceived=performance.now();render();}
@@ -201,6 +212,8 @@ function playLocally(copy,puzzleBand,message){
 }
 function openReplay(data){replayEvents(data);replay=data;replayMode=true;stream?.close();$('replay-controls').hidden=false;$('replay-slider').max=String(data.events.length);$('replay-slider').value=String(data.events.length);showView('play');scrubReplay(data.events.length);record('replay_opened');}
 function scrubReplay(n){const part={...replay,events:replay.events.slice(0,n),finalState:undefined};const state=replayEvents(part);current={...publicState(state,{reveal:true}),id:'replay',opponent:'Recorded opponent',verified:false};notes=Array(81).fill(0);$('replay-position').textContent=`${n} / ${replay.events.length}`;stateReceived=performance.now();render();$('timer').textContent=time(state.elapsedMs);}
+const reports=createReports({api,download,friendly,ready:()=>booted,openTab:tab=>showView(tab),openMatch:id=>{reportMatchId=id;showView('analytics');},
+  identity:()=>me?.user?`Signed in as ${me.user.display_name}. Your matches on every device.`:'Guest matches of this browser session. Sign in with Discord to keep a lasting record.'});
 async function loadMe(){me=await api('/api/me');$('connection-label').textContent='Connected';$('identity-label').textContent=me.user?.display_name||'Guest session';$('login').hidden=!!me.user;$('logout').hidden=!me.user;$('telemetry-consent').checked=me.telemetryConsent;$('operator-section').hidden=!me.admin;
   if(!me.capabilities.discord){$('login').textContent='Discord not configured';$('login').setAttribute('aria-disabled','true');}}
 async function boot(){
@@ -262,7 +275,10 @@ function setDifficulty(d){difficulty=d;storage.set('jev-difficulty',d);for(const
 let keyboardFocus=false;
 document.addEventListener('keydown',()=>{keyboardFocus=true;},true);document.addEventListener('pointerdown',()=>{keyboardFocus=false;},true);
 document.addEventListener('focusin',e=>{const t=e.target;if(keyboardFocus&&t instanceof Element&&t.closest('.jv-main')&&!t.closest('.jv-sheet'))revealBelowHeader(t);});
-for(const b of document.querySelectorAll('[data-view]'))b.addEventListener('click',()=>showView(b.dataset.view));
+for(const b of document.querySelectorAll('[data-view]'))b.addEventListener('click',()=>{if(b.dataset.view!=='reports'||currentView==='play')showView(b.dataset.view);});
+for(const tab of document.querySelectorAll('[role=tab]'))tab.addEventListener('keydown',e=>{const tabs=[...document.querySelectorAll('[role=tab]')],i=tabs.indexOf(tab),next={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:-1}[e.key];if(next===undefined)return;e.preventDefault();const to=tabs.at(next%tabs.length);showView(to.dataset.view);to.focus();});
+$('back-to-game').addEventListener('click',()=>{showView('play');focusCell(selected);});$('analytics-log').addEventListener('click',()=>reports.showLog(reportMatchId||current?.id));
+window.addEventListener('popstate',()=>{const wanted=location.hash==='#reports';if(wanted!==(currentView!=='play'))showView(wanted?'reports':'play',{push:false});});
 for(const b of document.querySelectorAll('[data-difficulty]'))b.addEventListener('click',()=>setDifficulty(b.dataset.difficulty));
 for(const b of document.querySelectorAll('[data-digit]'))b.addEventListener('click',e=>digit(Number(b.dataset.digit),e.pointerType==='touch'?'touch':'mouse'));
 $('login').addEventListener('click',e=>{if(me&&!me.capabilities.discord){e.preventDefault();notice(messages.discord_not_configured);}});$('new-game').addEventListener('click',()=>startGame());$('notes').addEventListener('click',toggleNotes);$('erase').addEventListener('click',()=>perform({kind:'clear',cell:selected},'mouse'));$('undo').addEventListener('click',()=>perform({kind:'undo'},'mouse'));
@@ -292,4 +308,4 @@ window.addEventListener('online',async()=>{if(local){notice('Connection restored
 document.addEventListener('visibilitychange',()=>{if(document.hidden){hiddenAt=performance.now();flushTelemetry();}else if(hiddenAt!==null){record('visibility',{hiddenMs:Math.min(3600000,performance.now()-hiddenAt)});hiddenAt=null;}});
 try{new PerformanceObserver(list=>{for(const e of list.getEntries())record('long_task',{durationMs:Math.min(120000,e.duration)});}).observe({type:'longtask',buffered:true});}catch{/* Unsupported browsers do not synthesize observations. */}
 setInterval(()=>{if(!replayMode)$('timer').textContent=time(elapsed());},250);setInterval(flushTelemetry,5000);
-boot();
+booted=boot();if(location.hash==='#reports')showView('reports',{push:false});

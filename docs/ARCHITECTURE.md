@@ -123,7 +123,13 @@ Browser mutations use `application/json`, a same-origin `Origin`, the HttpOnly s
 | `GET /api/matches/:id/analytics` | Owner authorized report; optional `format=csv`; `evidence=omit` drops per-decision candidate evidence; full evidence above 350 KB is `413 evidence_too_large` (use the replay); live ranked redaction. |
 | `GET /api/matches/:id/replay` | Owner-only completed replay, served as the stored events verbatim. |
 | `POST /api/matches/:id/telemetry` | `{events:[{id,name,properties}]}`; opt-in required; max50 bounded observations per batch. |
-| `GET /api/leaderboard` | `scope,date,difficulty,limit,cursor`; World public, community scope authorized. |
+| `GET /api/leaderboard` | `scope,date,difficulty,limit,cursor`; World public, community scope authorized. Rows carry rank, name, time, winner and `you`; never a match or Discord id. |
+| `GET /api/reports/overview` | `scope=me,world,server,channel` plus `period,difficulty,opponent,mode,outcome` and, in a shared scope, `player`. Record, trends, race and opponent-step figures with their denominators. Shared scopes are cached for a minute per isolate. |
+| `GET /api/reports/players` | Same filters, `cursor`. Named players only (see SECURITY.md); each has an opaque `ref` for the `player` filter that opens only in the scope it came from. |
+| `GET /api/reports/matches` | Same filters, `sort=newest,oldest,fastest,longest`, `cursor`. `id` and `reason` are present on the caller's own matches only. |
+| `GET /api/reports/log` | Owner only. `match` (or the latest matches), `source`, `issue`, `cursor`. One row per opponent step of finished matches. |
+| `GET /api/reports/log/:id/:sequence` | Owner only, finished matches only: position, offered steps, question, answer, calls, outcome and a `missing` list. |
+| `POST /api/reports/log/:id/:sequence/evidence` | `{expectedMove,reason}`; returns the Jagged evidence file to the caller. Nothing is stored or sent. `409 daily_puzzle_still_open` until the UTC day of a daily puzzle is over. |
 | `GET /api/analytics/me` | Most recent200 owned matches with coverage-labeled aggregates. |
 | `GET /api/analytics/operator` | Authorized aggregate; `days`1–365 and optional difficulty; cached five minutes (`fresh=1` bypasses). |
 | `POST /api/privacy` | `{telemetryConsent:boolean}`; disabling deletes owned optional observations; reports rebuild from what remains when read. |
