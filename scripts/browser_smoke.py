@@ -61,7 +61,7 @@ def mount_test_page(page, base: str, force_bridge: bool = False) -> None:
     html = re.sub(r'<link[^>]+rel="stylesheet"[^>]*>', '', html)
     page.set_content(html)
     page.add_style_tag(content=(ROOT/'public/brand/brand.css').read_text())
-    page.add_style_tag(content=(ROOT/'public/game.css').read_text())
+    for sheet in ['game.css','reports.css']: page.add_style_tag(content=(ROOT/'public'/sheet).read_text())
     page.evaluate(r"""saved => {
       const local = new Map(Object.entries(saved)); window.__testLocalStorage = local;
       const storage = map => ({getItem:k=>map.get(k)??null,setItem:(k,v)=>map.set(k,String(v)),removeItem:k=>map.delete(k),clear:()=>map.clear()});
@@ -75,7 +75,7 @@ def mount_test_page(page, base: str, force_bridge: bool = False) -> None:
     }""", saved)
     sources = {}
     for file in (ROOT/'public'/'shared').glob('*.js'): sources['/shared/'+file.name]=file.read_text()
-    for name in ['game.js','analytics-ui.js']: sources['/'+name]=(ROOT/'public'/name).read_text()
+    for name in ['game.js','analytics-ui.js','reports.js']: sources['/'+name]=(ROOT/'public'/name).read_text()
     sources['/brand/brand.js']=(ROOT/'public/brand/brand.js').read_text()
     page.evaluate(r"""async sources => {
       const urls={}; const build=name=>{if(urls[name])return urls[name];let text=sources[name];
@@ -145,6 +145,9 @@ def run() -> None:
                 expect(cell).to_have_text('')
                 checks.append('Keyboard notes, digit entry, server acknowledgement and undo')
                 # Enable optional telemetry and verify its visible preference.
+                page.locator('[data-view="reports"]').click()
+                expect(page.locator('#view-play')).to_be_hidden()
+                expect(page.locator('#race-text')).to_contain_text('still running')
                 page.locator('[data-view="profile"]').click()
                 page.locator('#telemetry-consent').check()
                 expect(page.locator('#telemetry-consent')).to_be_checked()
@@ -189,6 +192,33 @@ def run() -> None:
                 page.locator('#exit-replay').click()
                 expect(page.locator('#phase-label')).to_have_text('DUEL COMPLETE')
                 checks.append('Replay reconstruction, timeline scrubbing and return to live result')
+                # Reports: the finished match, its Jev log, one step, and the two boards of that step.
+                page.locator('[data-view="reports"]').click()
+                page.locator('[data-view="overview"]').click()
+                expect(page.locator('#overview-content')).to_contain_text('Who decided each step')
+                expect(page.locator('#overview-content .trend')).to_have_count(1)
+                page.evaluate('window.scrollTo(0, 0)')
+                page.screenshot(path=str(REPORTS/'desktop-reports.png'), full_page=True)
+                page.locator('[data-view="matches"]').click()
+                page.locator('#matches-content').get_by_text('Jev log', exact=True).first.click()
+                page.locator('#log-content').get_by_text('Inspect', exact=True).first.click()
+                before = page.locator('#log-detail [aria-label="Opponent board before this step"]')
+                expect(before).to_have_count(1)
+                expect(before.locator('.cell')).to_have_count(81)
+                expect(before.locator('.cell.is-played')).to_have_count(1)
+                page.locator('#log-detail summary', has_text='Board after the step').click()
+                after = page.locator('#log-detail [aria-label="Opponent board after this step"]')
+                expect(after).to_be_visible()
+                expect(after.locator('.cell')).to_have_count(81)
+                expect(after.locator('.cell.is-played')).to_have_count(1)
+                expect(page.locator('#log-detail')).to_contain_text('cannot be reported as a Jev decision')
+                page.screenshot(path=str(REPORTS/'desktop-jev-log.png'), full_page=True)
+                page.locator('#back-to-game').click()
+                expect(page.locator('#view-play')).to_be_visible()
+                expect(page.locator('#view-reports')).to_be_hidden()
+                expect(page.locator('#phase-label')).to_have_text('DUEL COMPLETE')
+                checks.append('Reports view, match list, Jev log with both boards of a step, and return to the game')
+                page.locator('[data-view="reports"]').click()
                 page.locator('[data-view="leaderboards"]').click()
                 expect(page.locator('#leaderboard-content')).to_contain_text('No challenge has been published')
                 page.locator('#leaderboard-scope').select_option('channel')
@@ -212,10 +242,19 @@ def run() -> None:
                 # opponent heading mid-page.
                 mp.evaluate('window.scrollTo(0, 0)')
                 mp.screenshot(path=str(REPORTS/'mobile-game.png'), full_page=True)
+                mp.locator('[data-view="reports"]').click()
+                for tab in ['overview','players','matches','log','analytics','leaderboards','profile']:
+                    mp.locator(f'[data-view="{tab}"]').click()
+                    expect(mp.locator(f'#view-{tab}')).to_be_visible()
+                    mp.wait_for_timeout(300)
+                    assert not mp.evaluate('document.documentElement.scrollWidth > window.innerWidth'), f'Reports {tab} overflows horizontally at 390px'
+                mp.evaluate('window.scrollTo(0, 0)')
+                mp.screenshot(path=str(REPORTS/'mobile-reports.png'), full_page=True)
+                mp.locator('[data-view="play"]').click()
                 mp.locator('#rules-footer').click()
                 expect(mp.locator('#rules-dialog')).to_be_visible()
                 mp.locator('#close-rules').click()
-                checks.append('390px mobile layout without horizontal overflow and rules dialog')
+                checks.append('390px mobile layout, game and every report section, without horizontal overflow, and rules dialog')
                 assert not errors, f'Browser JavaScript errors: {errors}'
                 checks.append('No uncaught browser JavaScript errors')
                 mobile.close(); context.close(); browser.close()
@@ -225,7 +264,7 @@ def run() -> None:
     result={'suite':'Chromium end-to-end smoke','passed':len(checks),'failed':0,'checks':checks,
             'externalServices':'No real Discord or Jev calls. Browser used local heuristic.',
             'browserTransport':'Localhost Python HTTP bridge; managed browser blocked URL navigation' if BRIDGE_MODE else 'Native browser HTTP (the game polls; there is no event stream)',
-            'screenshots':['desktop-game.png','desktop-analytics.png','mobile-game.png']}
+            'screenshots':['desktop-game.png','desktop-analytics.png','desktop-reports.png','desktop-jev-log.png','mobile-game.png','mobile-reports.png']}
     (REPORTS/'browser-results.json').write_text(json.dumps(result,indent=2)+'\n',encoding='utf-8')
     print(json.dumps(result,indent=2))
 

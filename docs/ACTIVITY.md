@@ -28,6 +28,9 @@ URL carries Discord's `frame_id` query parameter.
 `GET /api/activity/config` returns the public client id. Session creation is rate limited per remote
 address (300/hour, kept in D1 so every isolate shares it; the address is Cloudflare's `cf-connecting-ip`). The signed `LAUNCH_SIGNING_KEY` flow for `/jev typedoku` is untouched.
 
+If Discord does not answer the SDK handshake within five seconds, or sign-in fails or is declined, the page starts a local practice board: without a cookie or a
+bearer token the server cannot hold a match for that player.
+
 ## Discord developer portal
 
 - Enable **Activities** for the application.

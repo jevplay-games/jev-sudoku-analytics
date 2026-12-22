@@ -6,10 +6,10 @@
 // its scheduled time rather than the arrival time of the request that happened to record it. The decision for the next step is
 // prepared ahead of time (ctx.waitUntil) under a durable lease in `pending_decisions`, exactly like the old in-process scheduler
 // prepared it while waiting for the pacing delay. Every append is a compare-and-swap on matches.revision.
-import { createMatchState, advanceState, publicState } from '../public/shared/match.js';
+import { createMatchState, advanceState, publicState, FIRST_INPUT } from '../public/shared/match.js';
 import { getJevCandidates, PROFILES } from '../public/shared/sudoku-ai.js';
 import { REPLAY_VERSION, REPLAY_FORMAT } from '../public/shared/replay.js';
-import { RULES_VERSION } from '../public/shared/sudoku.js';
+import { RULES_VERSION, validateHuman } from '../public/shared/sudoku.js';
 import { analyzeMatch, redactAnalytics } from '../public/shared/analytics.js';
 import { one, all, run, stmt, batch, readMatch, readEvents, readTelemetry, eventBytes, reserve, isConstraint } from './db.js';
 import { httpError, hash, hmac, hex, now, utcDay } from './util.js';
@@ -21,6 +21,13 @@ import { practicePuzzle } from './puzzles.js';
 export const ENGINE_VERSION = 'lazy-schedule-v1';
 export const REPLAY_HASH_ALGORITHM = 'event-chain-sha256-v1';
 const ACTIVE = ['running', 'settling'];
+// The page polls at least every few seconds (a browser may slow a hidden tab to once a minute) and that refreshes last_seen_at. A match
+// that has been silent for longer than this belongs to a closed page: it stays resumable until it is voided, but it does not hold one of
+// the config.maxActive slots. Every page load starts a match, so without this a few dozen short visits would lock everyone else out.
+const LIVE_WITHIN_MS = 90000;
+// A FIRST_INPUT match has no opponent, clock or provider call until its owner does something, so it may wait a day for that. Its deadline_at
+// holds that limit while it is 'ready'; an ordinary reservation has none and keeps its five minutes.
+const UNTOUCHED_MS = 86400000;
 const cleanAction = a => {
   if (!a || typeof a !== 'object' || Array.isArray(a) || !['set', 'clear', 'undo', 'forfeit'].includes(a.kind)) throw httpError(422, 'invalid_action');
   const allowed = a.kind === 'set' ? ['kind', 'cell', 'digit'] : a.kind === 'clear' ? ['kind', 'cell'] : ['kind'];
@@ -47,10 +54,14 @@ export async function createMatch(env, session, input) {
   if (duplicate) return project(env, await readMatch(env, duplicate.id));
   const difficulty = input.difficulty || 'normal', mode = input.mode || 'practice';
   if (!PROFILES[difficulty] || !['practice', 'ranked'].includes(mode)) throw httpError(422, 'invalid_configuration');
-  if (Object.keys(input).some(k => !['requestId', 'difficulty', 'mode'].includes(k))) throw httpError(422, 'unknown_match_field');
+  const waits = input.clock === FIRST_INPUT;
+  if (input.clock !== undefined && !(waits && mode === 'practice')) throw httpError(422, 'invalid_configuration');
+  if (Object.keys(input).some(k => !['requestId', 'difficulty', 'mode', 'clock'].includes(k))) throw httpError(422, 'unknown_match_field');
   await expireReservations(env, 2);
-  const active = await one(env, "SELECT id FROM matches WHERE status!='finished' AND (owner_hash=? OR (user_id IS NOT NULL AND user_id=?))", session.hash, session.user_id);
-  if (active) throw httpError(409, `active_match_exists:${active.id}`);
+  const active = await one(env, "SELECT id,status,deadline_at FROM matches WHERE status!='finished' AND (owner_hash=? OR (user_id IS NOT NULL AND user_id=?))", session.hash, session.user_id);
+  // A duel the player asks for takes the place of a board that a page load put up and nobody has touched. A page load never replaces anything.
+  const untouched = active?.status === 'ready' && active.deadline_at !== null && !waits ? active.id : null;
+  if (active && !untouched) throw httpError(409, `active_match_exists:${active.id}`);
   let challenge = null, clues, attemptKey = null, source = null;
   if (mode === 'ranked') {
     if (!session.user_id) throw httpError(401, 'discord_login_required');
@@ -63,16 +74,19 @@ export async function createMatch(env, session, input) {
     clues = challenge.givens;
   } else { const p = await practicePuzzle(env); clues = p.givens; source = p.source; }
   const gameConfig = { difficulty, mode, pacingMs: mode === 'ranked' ? 8000 : config.pacingMs, timeLimitMs: 3600000, puzzleBand: 'standard-v1', model: config.jevModel,
-    engine: ENGINE_VERSION, ...(source ? { puzzleSource: source } : {}), ...(challenge ? JSON.parse(challenge.config_json) : {}) };
+    engine: ENGINE_VERSION, ...(source ? { puzzleSource: source } : {}), ...(waits ? { clock: FIRST_INPUT } : {}), ...(challenge ? JSON.parse(challenge.config_json) : {}) };
   if (mode === 'ranked' && gameConfig.model !== config.jevModel) throw httpError(503, 'challenge_model_mismatch');
   const state = createMatchState(clues, gameConfig), initial = { givens: clues, config: state.config };
   const context = session.context_json ? JSON.parse(session.context_json) : null;
   const validContext = context && context.expiresAt > now(env) && context.userId === session.user_id ? context : null;
   const id = crypto.randomUUID(), at = now(env), head = await hash(state);
-  const statements = [stmt(env, `INSERT INTO matches(id,owner_hash,user_id,challenge_id,guild_id,channel_id,official,create_key,initial_json,state_json,status,revision,head_hash,chain_head,created_at,last_seen_at)
-      SELECT ?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,? WHERE (SELECT COUNT(*) FROM matches WHERE status!='finished')<?`,
+  const full = "(SELECT COUNT(*) FROM matches WHERE status!='finished' AND last_seen_at>=? AND id!=?)", since = at - LIVE_WITHIN_MS;
+  const statements = [
+    ...(untouched ? [stmt(env, `DELETE FROM matches WHERE id=? AND status='ready' AND ${full}<?`, untouched, since, untouched, config.maxActive)] : []),
+    stmt(env, `INSERT INTO matches(id,owner_hash,user_id,challenge_id,guild_id,channel_id,official,create_key,initial_json,state_json,status,revision,head_hash,chain_head,created_at,last_seen_at,deadline_at)
+      SELECT ?,?,?,?,?,?,?,?,?,?,?,0,?,?,?,?,? WHERE ${full}<?`,
     id, session.hash, session.user_id, challenge?.id || null, validContext?.guildId || null, validContext?.channelId || null, mode === 'ranked' ? 1 : 0, requestId,
-    JSON.stringify(initial), JSON.stringify(state), 'ready', head, head, at, at, config.maxActive)];
+    JSON.stringify(initial), JSON.stringify(state), 'ready', head, head, at, at, waits ? at + UNTOUCHED_MS : null, since, id, config.maxActive)];
   // The single-use attempt tombstone is written in the same atomic batch, and only if the match row was.
   if (attemptKey) statements.push(stmt(env, 'INSERT INTO security_tokens(hash,kind,payload_json,expires_at,used_at) SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM matches WHERE id=?)',
     attemptKey, 'attempt', '{}', Date.parse(`${challenge.utc_date}T00:00:00Z`) + 86400000, at, id));
@@ -85,21 +99,20 @@ export async function createMatch(env, session, input) {
     if (other) throw httpError(409, `active_match_exists:${other.id}`);
     throw httpError(409, 'official_attempt_already_used');
   }
-  if (results[0].meta.changes !== 1) throw httpError(503, 'active_match_limit');
+  if (results[untouched ? 1 : 0].meta.changes !== 1) throw httpError(503, 'active_match_limit');
   await operation(env, 'match_reserved', { mode, difficulty, authenticated: !!session.user_id, community: !!validContext });
   return project(env, await readMatch(env, id));
 }
 export async function expireReservations(env, limit = 5) {
   const at = now(env), today = utcDay(at);
-  const stale = await all(env, "SELECT m.id FROM matches m LEFT JOIN challenges c ON c.id=m.challenge_id WHERE m.status='ready' AND (m.created_at<? OR (c.utc_date IS NOT NULL AND c.utc_date!=?)) LIMIT ?", at - 300000, today, limit);
+  const stale = await all(env, "SELECT m.id FROM matches m LEFT JOIN challenges c ON c.id=m.challenge_id WHERE m.status='ready' AND m.deadline_at IS NULL AND (m.created_at<? OR (c.utc_date IS NOT NULL AND c.utc_date!=?)) LIMIT ?", at - 300000, today, limit);
   for (const r of stale) await appendSafe(env, r.id, { type: 'void', ms: 0, reason: 'expired_reservation' }, 'expired-reservation');
   // Reservations are bounded; no disclosed ranked puzzle exists before start.
-  await run(env, "DELETE FROM matches WHERE status='ready' AND created_at<?", at - 600000);
+  await run(env, "DELETE FROM matches WHERE status='ready' AND ((deadline_at IS NULL AND created_at<?) OR deadline_at<?)", at - 600000, at);
   return stale.length;
 }
 // ------------------------------------------------------------------------------------------------------------------ start
 export async function startMatch(env, ctx, id, session) {
-  const config = loadConfig(env);
   await expireReservations(env, 2);
   let row = await ownedMatch(env, id, session);
   if (row.state.phase !== 'ready') return project(env, (await advance(env, ctx, row, { touch: true })).row);
@@ -107,13 +120,18 @@ export async function startMatch(env, ctx, id, session) {
     const ch = await one(env, 'SELECT utc_date FROM challenges WHERE id=?', row.challenge_id);
     if (ch.utc_date !== utcDay(now(env))) { await appendSafe(env, id, { type: 'void', ms: 0, reason: 'expired_reservation' }, 'expired-reservation'); throw httpError(409, 'challenge_day_expired'); }
   }
-  const at = now(env);
-  await run(env, "UPDATE matches SET started_at=?,deadline_at=?,last_seen_at=? WHERE id=? AND status='ready'", at, at + row.state.config.timeLimitMs, at, id);
-  row = (await append(env, id, { type: 'start', ms: 0 }, 'start')).row;
-  if (!config.jevKey) row = (await append(env, id, { type: 'eligibility', ms: 0, reason: 'local_opponent' }, 'local-opponent')).row;
-  await track(env, id, 'game_started', { mode: row.state.config.mode, difficulty: row.state.config.difficulty });
+  row = await begin(env, row);
   const pending = await ensureDecision(env, ctx, row);
   return project(env, row, { pending });
+}
+/** Start the race clock of a ready match. The first opponent decision is prepared by whoever called. */
+async function begin(env, { id, state }) {
+  const config = loadConfig(env), at = now(env);
+  await run(env, "UPDATE matches SET started_at=?,deadline_at=?,last_seen_at=? WHERE id=? AND status='ready'", at, at + state.config.timeLimitMs, at, id);
+  let row = (await append(env, id, { type: 'start', ms: 0 }, 'start')).row;
+  if (!config.jevKey) row = (await append(env, id, { type: 'eligibility', ms: 0, reason: 'local_opponent' }, 'local-opponent')).row;
+  await track(env, id, 'game_started', { mode: row.state.config.mode, difficulty: row.state.config.difficulty });
+  return row;
 }
 // ----------------------------------------------------------------------------------------------------------------- append
 const decisionSummary = e => ({ source: e.decision?.source, confidence: e.decision?.confidence ?? null, candidateCount: e.decision?.candidateCount ?? null,
@@ -318,6 +336,14 @@ export async function humanAction(env, ctx, id, session, input) {
   let row = await ownedMatch(env, id, session);
   if (await one(env, 'SELECT 1 AS x FROM match_events WHERE match_id=? AND request_id=?', id, input.requestId)) return project(env, row);
   if (Object.keys(input).some(k => !['requestId', 'expectedHumanRevision', 'action'].includes(k))) throw httpError(422, 'unknown_request_field');
+  if (row.state.phase === 'ready' && row.state.config.clock === FIRST_INPUT) {
+    // The first entry starts the race, but only one that will stand: a refused entry leaves the board waiting.
+    const action = cleanAction(input.action);
+    if (input.expectedHumanRevision !== 0) throw httpError(409, 'stale_human_revision');
+    if (action.kind === 'forfeit') throw httpError(409, 'match_not_started');
+    try { validateHuman(row.state.human, row.state.givens, action); } catch (e) { e.status = 422; throw e; }
+    await begin(env, row);
+  }
   for (let attempt = 0; attempt < 3; attempt++) {
     const advanced = await advance(env, ctx, id, { touch: true });
     row = advanced.row;

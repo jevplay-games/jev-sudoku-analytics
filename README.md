@@ -78,7 +78,9 @@ There is no server process to keep the opponent moving between requests, so the 
 
 ## Analytics
 
-Open **Analytics** during or after a game. It provides a progress step chart, 81-cell edit heatmap, solving/decision/reliability panels, a technique table, a decision audit, and a complete versioned JSON report.
+**Play** and **Reports** are the two main views. Reports covers the board and leaves a running race alone. It has your record, named players, matches, the world and your verified Discord server or channel, with filters and denominators, and a step-by-step **Jev log** of your finished matches. A Jev decision you disagree with can be downloaded as a sanitized *Jagged* JSON file; nothing is sent for you.
+
+Open **Reports, Match report** during or after a game. It provides a progress step chart, 81-cell edit heatmap, solving/decision/reliability panels, a technique table, a decision audit, and a complete versioned JSON report.
 
 ![The analytics workbench during a practice race: a progress step chart, an 81-cell edit heatmap and the solving and decision panels.](reports/desktop-analytics.png)
 

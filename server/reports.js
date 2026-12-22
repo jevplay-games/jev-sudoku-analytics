@@ -5,11 +5,17 @@ import { httpError, b64url, fromB64url, utf8, text, utcDay, now } from './util.j
 import { one, all } from './db.js';
 import { liveSummary } from './matches.js';
 const ROW_CAP = 1000;
+/** The verified Discord launch context a server or channel view needs; null for the world view. */
+export function authorizeScope(session, scope, at) {
+  if (scope === 'world') return null;
+  const context = session?.context_json ? JSON.parse(session.context_json) : null;
+  if (!session?.user_id || !context || context.expiresAt <= at || context.userId !== session.user_id) throw httpError(403, 'fresh_discord_context_required');
+  return context;
+}
 export async function leaderboard(env, session, params, at = now(env)) {
   const scope = params.get('scope') || 'world', date = params.get('date') || utcDay(at), difficulty = params.get('difficulty') || 'normal';
   if (!['world', 'server', 'channel'].includes(scope) || !/^\d{4}-\d{2}-\d{2}$/.test(date) || !['easy', 'normal', 'hard', 'jev'].includes(difficulty)) throw httpError(422, 'invalid_leaderboard_filter');
-  const context = session?.context_json ? JSON.parse(session.context_json) : null;
-  if (scope !== 'world' && (!session?.user_id || !context || context.expiresAt <= at || context.userId !== session.user_id)) throw httpError(403, 'fresh_discord_context_required');
+  const context = authorizeScope(session, scope, at);
   const challenge = await one(env, 'SELECT id FROM challenges WHERE utc_date=? AND difficulty=?', date, difficulty);
   const requestedLimit = Number(params.get('limit') || 50); if (!Number.isInteger(requestedLimit) || requestedLimit < 1 || requestedLimit > 100) throw httpError(422, 'invalid_limit');
   let offset = 0;
@@ -24,11 +30,13 @@ export async function leaderboard(env, session, params, at = now(env)) {
   let conditions = 'm.challenge_id=? AND r.eligible=1 AND r.human_bucket IS NOT NULL AND m.user_id IS NOT NULL'; const values = [challenge.id];
   if (scope !== 'world') { conditions += ' AND m.guild_id=?'; values.push(context.guildId); }
   if (scope === 'channel') { conditions += ' AND m.channel_id=?'; values.push(context.channelId); }
-  const entries = await all(env, `SELECT * FROM (SELECT RANK() OVER(ORDER BY r.human_bucket) AS rank,m.id AS match_id,
+  const entries = await all(env, `SELECT * FROM (SELECT RANK() OVER(ORDER BY r.human_bucket) AS rank,m.id AS match_id,m.user_id,
     u.display_name,r.human_bucket AS seconds,r.winner FROM results r JOIN matches m ON m.id=r.match_id JOIN users u ON u.id=m.user_id
     WHERE ${conditions}) ORDER BY seconds,match_id LIMIT ? OFFSET ?`, ...values, requestedLimit + 1, offset);
   const hasMore = entries.length > requestedLimit; entries.splice(requestedLimit);
-  return { scope, date, difficulty, published: true, entries, nextCursor: hasMore ? b64url(utf8(JSON.stringify({ scope, date, difficulty, offset: offset + requestedLimit }))) : null };
+  // Match and Discord ids order and mark the rows here; they never leave the server.
+  const shown = entries.map(e => ({ rank: e.rank, display_name: e.display_name, seconds: e.seconds, winner: e.winner, you: e.user_id === session?.user_id }));
+  return { scope, date, difficulty, published: true, entries: shown, nextCursor: hasMore ? b64url(utf8(JSON.stringify({ scope, date, difficulty, offset: offset + requestedLimit }))) : null };
 }
 // The same opponent wording the live board uses (matches.js project()): a match without a provider key is decided by the
 // local heuristic from its first event, and a provider failure hands the rest of the race to the heuristic.
