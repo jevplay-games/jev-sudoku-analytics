@@ -68,16 +68,18 @@ function drawOverview(box,o,{onPlayer}){
       el('details',null,el('summary',null,'Decisions by day'),table(['Day','Steps','By Jev','Average Jev time','Average confidence','Fallbacks'],[...j.byDay].reverse().map(x=>[x.date,num(x.steps),num(x.byJev),ms(x.meanLatencyMs),pct(x.meanConfidence),num(x.fallbacks)])))]
       :[el('p','empty-state jv-empty','The opponent took no step in this selection.')])].filter(Boolean));
 }
-export function createReports({api,download,friendly,openMatch,openTab,identity,ready}){
+export function createReports({api,download,friendly,openMatch,openTab,identity,ready,onRefused}){
   const state={filters:{scope:'me',period:'all',difficulty:'all',opponent:'all',mode:'all',outcome:'all'},player:null,tab:'overview',match:null,cursor:{},log:{source:'all',issue:'all'},sort:'newest',turn:null};let run=0;
   const params=(extra={})=>{const p={...state.filters,...extra};if(state.player&&p.scope!=='me')p.player=state.player;return new URLSearchParams(Object.entries(p).filter(([,v])=>v&&v!=='all'));};
   const LOADERS={overview:['overview-content',()=>`/api/reports/overview?${params()}`,(box,d)=>drawOverview(box,d,{onPlayer:choosePlayer})],players:['players-content',()=>`/api/reports/players?${params({cursor:state.cursor.players})}`,drawPlayers],
     matches:['matches-content',()=>`/api/reports/matches?${params({sort:state.sort,cursor:state.cursor.matches})}`,drawMatches],log:['log-content',()=>`/api/reports/log?${params({scope:'me',match:state.match,...state.log,cursor:state.cursor.log})}`,drawLog]};
+  /** Empties every panel that shows the chosen scope, open or not, and drops answers still on their way. Rows of one server never wait behind another view. */
+  function clear(){run++;for(const id of['overview-content','players-content','matches-content']){$(id).replaceChildren();$(id).setAttribute('aria-busy','false');}}
   /** Draws one tab from the server. A slower, older answer never overwrites a newer one. */
   async function load(tab=state.tab){
-    const loader=LOADERS[tab];if(!loader)return;const box=$(loader[0]),mine=++run;box.setAttribute('aria-busy','true');if(!box.childNodes.length)box.replaceChildren(el('p','muted','Loading…'));
+    const loader=LOADERS[tab];if(!loader)return;const box=$(loader[0]);if(state.filters.scope!=='me'&&tab!=='log')clear();const mine=++run;box.setAttribute('aria-busy','true');if(!box.childNodes.length)box.replaceChildren(el('p','muted','Loading…'));
     try{await ready();const data=await api(loader[1]());if(mine===run)loader[2](box,data);}
-    catch(e){if(mine===run)box.replaceChildren(el('p','empty-state jv-empty',problem(e)),button('Try again','small',()=>load(tab)));}
+    catch(e){if(mine===run){if([401,403].includes(e.status)){clear();onRefused();}box.replaceChildren(el('p','empty-state jv-empty',problem(e)),button('Try again','small',()=>load(tab)));}}
     finally{box.setAttribute('aria-busy','false');}
   }
   const problem=e=>!e.status||e.status>=500?'Reports come from the server, and it can’t be reached right now. Your game is not affected.':friendly(e);
@@ -88,7 +90,7 @@ export function createReports({api,download,friendly,openMatch,openTab,identity,
       table(['Player',...RECORD,'Days played','Last played',''],d.players.map(p=>[p.you?`${p.name} (you)`:p.name,...recordRow(p),num(p.daysPlayed),day(p.lastAt),p.ref?labelled('View record',`View the record of ${p.name}`,()=>choosePlayer(p.ref)):'']),'No verified ranked completion fits these filters yet.'),
       el('p','muted',`${num(d.total)} named. ${num(d.unnamed.matches)} other finished matches count in the overview without a name.`),pager('players',d));
   }
-  function choosePlayer(ref){state.player=ref;state.cursor={};openTab('overview');}
+  function choosePlayer(ref){state.player=ref;state.cursor={};clear();openTab('overview');}
   function drawMatches(box,d){
     const mine=d.scope==='me';
     put(box,mine?null:el('p','muted',d.player?`Verified ranked matches of ${d.player.name}.`:'Verified ranked matches of players on the leaderboards. Only their own player can open a match or its Jev log.'),
@@ -155,10 +157,10 @@ export function createReports({api,download,friendly,openMatch,openTab,identity,
   // ----- filters
   const scopes=[...$('report-scope').querySelectorAll('[data-scope]')];
   function sync(){for(const b of scopes){const on=b.dataset.scope===state.filters.scope;b.setAttribute('aria-pressed',String(on));b.classList.toggle('selected',on);}$('scope-note').textContent={me:identity(),world:'Every finished match on this server, counted without names.',server:'Matches started from your verified Discord server.',channel:'Matches started from your verified Discord channel.'}[state.filters.scope];}
-  for(const b of scopes)b.addEventListener('click',()=>{state.filters.scope=b.dataset.scope;state.player=null;state.cursor={};sync();if(state.tab==='log')openTab('overview');else load();});
-  for(const key of['period','difficulty','opponent','mode','outcome'])$(`filter-${key}`).addEventListener('change',e=>{state.filters[key]=e.target.value;state.cursor={};load();});
+  for(const b of scopes)b.addEventListener('click',()=>{state.filters.scope=b.dataset.scope;state.player=null;state.cursor={};clear();sync();if(state.tab==='log')openTab('overview');else load();});
+  for(const key of['period','difficulty','opponent','mode','outcome'])$(`filter-${key}`).addEventListener('change',e=>{state.filters[key]=e.target.value;state.cursor={};clear();load();});
   $('match-sort').addEventListener('change',e=>{state.sort=e.target.value;state.cursor.matches=null;load();});
   for(const key of['source','issue'])$(`log-${key}`).addEventListener('change',e=>{state.log[key]=e.target.value;state.cursor.log=null;load();});
   $('refresh-reports').addEventListener('click',()=>load());
-  return {tabs:Object.keys(LOADERS),sync,show(tab){state.tab=tab;sync();return load(tab);},showLog};
+  return {tabs:Object.keys(LOADERS),sync,clear,show(tab){state.tab=tab;sync();return load(tab);},showLog};
 }

@@ -27,6 +27,8 @@ Scope and ownership are decided in `server/reporting.js`, never by the page. Ser
 
 To look at one named player, the page sends back a `ref`: the player's id under AES-GCM, with the verified scope as associated data and a key derived from `LAUNCH_SIGNING_KEY`. It reveals nothing, cannot be altered, and does not open in another server, channel or the world view. Rotating the key only makes open pages ask for a new list.
 
+The page empties every panel of the chosen scope, hidden ones and the leaderboard included, when the scope or a filter changes or the server refuses, and drops answers that arrive late.
+
 The log, its detail and its evidence file open for the match owner only, after the match. The evidence file of a daily puzzle waits until its UTC day is over, because others are still solving it. Request metrics record these routes without the match id.
 
 ## Boundaries that remain

@@ -68,3 +68,21 @@ test('the reports answer in words when the server is away', async () => {
     await page.until(() => /local practice board/.test(page.text('notice')), 'offline practice'); view(page, 'reports').click(); await page.until(() => /can’t be reached/.test(page.text('overview-content')), 'the message'); view(page, 'play').click(); assert.equal(page.$('view-play').hidden, false);
   } finally { await page.close(); }
 });
+test('rows of a server leave every panel, open or hidden, when the view changes or is refused, and a late answer brings none back', async () => {
+  const s = site(), NAME = 'Teammate Terry', record = { completed: 1, wins: 1, losses: 0, draws: 0, winRate: 1, winRateRange: { lower: .2, upper: 1 }, solves: 1, bestSolveMs: 1000, meanSolveMs: 1000 }; let denied = false, hold = null;
+  const send = async request => { const url = new URL(request.url), scope = url.searchParams.get('scope'); if (scope !== 'server' && scope !== 'channel') return s.send(request); if (denied) return Response.json({ error: 'fresh_discord_context_required' }, { status: 403 }); if (hold) await hold.wait;
+    if (url.pathname === '/api/leaderboard') return Response.json({ published: true, entries: [{ rank: 1, display_name: NAME, seconds: 9, winner: 'human', you: false }], nextCursor: null });
+    if (url.pathname.endsWith('/players')) return Response.json({ scope, total: 1, players: [{ ref: 'r'.repeat(70), name: NAME, you: false, daysPlayed: 1, lastAt: 1, ...record }], unnamed: { matches: 0, guestMatches: 0 }, nextCursor: null });
+    if (url.pathname.endsWith('/matches')) return Response.json({ scope, total: 1, player: null, matches: [{ finishedAt: 1, difficulty: 'normal', ranked: true, outcome: 'win', solveMs: 1000, clues: 30, opponent: 'jev', yours: false, name: NAME }], nextCursor: null });
+    return Response.json({ ...await (await s.send(new Request(request.url.replace(`scope=${scope}`, 'scope=world')))).json(), scope, player: { name: NAME } }); };
+  const page = await s.open({ send }), panels = ['overview-content', 'players-content', 'matches-content', 'leaderboard-content'], shows = id => page.text(id).includes(NAME), none = why => { for (const id of panels) assert.ok(!shows(id), `${why}: ${id}`); }, fill = async () => {
+    scope(page, 'server').click(); for (const [tab, id] of [['overview', panels[0]], ['matches', panels[2]], ['players', panels[1]]]) { view(page, tab).click(); await page.until(() => shows(id), tab); } };
+  try {
+    await page.until(waiting(page), 'the board'); view(page, 'reports').click(); await fill(); scope(page, 'channel').click(); none('at once after another scope'); await page.until(() => shows('players-content'), 'the channel');
+    page.$('leaderboard-scope').value = 'server'; view(page, 'leaderboards').click(); await page.until(() => shows('leaderboard-content'), 'the leaderboard'); view(page, 'players').click(); await page.until(() => shows('players-content'), 'the players');
+    denied = true; view(page, 'matches').click(); await page.until(() => /fresh personal link/.test(page.text('matches-content')), 'the refusal'); none('after a refusal'); assert.equal(page.text('players-content'), '');
+    denied = false; await fill(); view(page, 'leaderboards').click(); await page.until(() => shows('leaderboard-content'), 'the leaderboard'); denied = true; page.$('load-leaderboard').click(); await page.until(() => /fresh personal link/.test(page.text('leaderboard-content')), 'the refused leaderboard'); none('after a refused leaderboard');
+    denied = false; page.$('load-leaderboard').click(); await page.until(() => shows('leaderboard-content'), 'the leaderboard'); page.$('leaderboard-scope').value = 'world'; page.$('leaderboard-scope').dispatch('change'); assert.ok(!shows('leaderboard-content'));
+    let release; hold = { wait: new Promise(r => { release = r; }) }; view(page, 'players').click(); page.$('leaderboard-scope').value = 'server'; page.$('load-leaderboard').click(); scope(page, 'world').click(); page.$('leaderboard-scope').value = 'world'; page.$('leaderboard-scope').dispatch('change'); release(); await page.until(() => /0 named/.test(page.text('players-content')), 'the world'); await new Promise(r => setTimeout(r, 50)); none('after late answers');
+  } finally { await page.close(); }
+});
