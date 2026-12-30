@@ -1,0 +1,75 @@
+{
+ "config_sha256": "49c38d02734507c6293afc1c3f4fec704969d03c9bd1df4b1661dd924e1b857a",
+ "fingerprint": "cddabd422d1f68678815cf730c6e92ffaa5e6067051b3d69a59db6eed1553a80",
+ "inputs": {
+  "description": "Typedoku: play a Sudoku race against Jev on separate boards with a server-owned clock and analytics workbench.",
+  "icon_sha256": null,
+  "language": "JavaScript",
+  "license": "MIT",
+  "override_sha256": "438a9acb5f0724e9d8ef84abd752d2214bc48f7e816f5f77eb248cd18bc7e0e6",
+  "owner": "jevplay-games",
+  "repo": "jev-sudoku-analytics",
+  "topics": [
+   "browser-game",
+   "cloudflare-workers",
+   "javascript",
+   "jev",
+   "sudoku",
+   "typesafe"
+  ],
+  "type": "game",
+  "visibility": "public"
+ },
+ "outputs": {
+  "banner.png": {
+   "bytes": 83372,
+   "chips": [
+    {
+     "box": [
+      520,
+      240.2,
+      139.8,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "Node 22.16+"
+    },
+    {
+     "box": [
+      671.8,
+      240.2,
+      197.0,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "No key to practice"
+    },
+    {
+     "box": [
+      880.8,
+      240.2,
+      208.4,
+      38
+     ],
+     "kind": "attr",
+     "source": "override",
+     "text": "Cloudflare Workers"
+    }
+   ],
+   "fingerprint": "cddabd422d1f68678815cf730c6e92ffaa5e6067051b3d69a59db6eed1553a80",
+   "icon_source": "family-wordmark",
+   "px": [
+    2560,
+    720
+   ],
+   "repository_id": 1380948475,
+   "scale": 2,
+   "sha256": "b3ae68632a68a4be0102b0df10c87112ea773614fe7951cfc17daafe0015dc2b"
+  }
+ },
+ "schema": 1,
+ "skill_version": "1.0.0",
+ "standard": "ct-std-v1"
+}
