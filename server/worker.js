@@ -9,6 +9,7 @@ import { getSession, prepareSession, sessionCookie, requireCsrf, RateLimiter } f
 import { startOAuth, finishOAuth, redeemContext, handleInteraction, activityConfig, activitySession } from './auth.js';
 import { track, operation, validateClientEvent } from './telemetry.js';
 import { leaderboard, personalReports, operatorReport } from './reports.js';
+import { cachedOverview, players, matches as matchReport, log as jevLog, turnDetail, evidence } from './reporting.js';
 import { createMatch, startMatch, humanAction, revealMatch, advance, ownedMatch, project, analytics, replayJson } from './matches.js';
 import { maintenance, withdrawTelemetry } from './maintenance.js';
 import { toCsv } from '../public/shared/analytics.js';
@@ -19,7 +20,10 @@ export const SECURITY_HEADERS = {
 };
 // Discord shows an Activity inside its own iframe. Only a document loaded with Discord's frame_id may be framed, and only by Discord.
 export const ACTIVITY_FRAME_ANCESTORS = 'frame-ancestors https://discord.com https://ptb.discord.com https://canary.discord.com';
-const normalizeRoute = path => path.replace(/\/api\/matches\/[^/]+/, '/api/matches/:id');
+// Google Tag Manager and Analytics (public/site-tags.js), for pages outside Discord only. API answers and Activity frames do not get them.
+const TAGS = 'https://www.googletagmanager.com', ANALYTICS = 'https://*.google-analytics.com';
+const allowGoogleTags = csp => csp.replace("script-src 'self'", `$& ${TAGS}`).replace("img-src 'self' data:", `$& ${TAGS} ${ANALYTICS}`).replace("connect-src 'self'", `$& ${TAGS} ${ANALYTICS}`);
+const normalizeRoute = path => path.replace(/\/api\/matches\/[^/]+/, '/api/matches/:id').replace(/\/api\/reports\/log\/.+?(\/evidence)?$/, '/api/reports/log/:id/:step$1');
 const rate = new RateLimiter();
 const LIGHT = new Set(['GET /api/me', 'POST /api/matches', 'GET /api/leaderboard', 'GET /api/analytics/me', 'POST /api/activity/session']);
 const noop = { waitUntil() {} };
@@ -46,6 +50,7 @@ export async function handle(request, env, ctx = undefined) {
   const headers = new Headers(response.headers);
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
   if (!isApi && url.searchParams.has('frame_id')) { headers.delete('X-Frame-Options'); headers.set('Content-Security-Policy', SECURITY_HEADERS['Content-Security-Policy'].replace("frame-ancestors 'none'", ACTIVITY_FRAME_ANCESTORS)); }
+  else if (!isApi) headers.set('Content-Security-Policy', allowGoogleTags(SECURITY_HEADERS['Content-Security-Policy']));
   if (config?.production) headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
@@ -90,6 +95,11 @@ async function api(request, env, ctx, url, config) {
     } catch (e) { await operation(env, 'oauth_failed', { reason: e.status ? e.message : 'provider_error' }); return new Response(null, { status: 302, headers: { Location: '/#login=failed' } }); }
   }
   if (path === '/api/leaderboard' && method === 'GET') return json(await leaderboard(env, session, url.searchParams));
+  if (path.startsWith('/api/reports/') && method === 'GET') {
+    if (!rate.allow(`reports:${session?.hash || remote}`, 60, 60000)) throw httpError(429, 'analytics_rate_limit');
+    const report = { '/api/reports/overview': cachedOverview, '/api/reports/players': players, '/api/reports/matches': matchReport, '/api/reports/log': jevLog }[path];
+    if (report) return json(await report(env, session, url.searchParams));
+  }
   if (path === '/api/analytics/operator' && method === 'GET') {
     const bearer = String(request.headers.get('authorization') || '').replace(/^Bearer /, '');
     const allowed = session?.user_id && config.admins.includes(session.user_id) || config.analyticsToken && same(bearer, config.analyticsToken);
@@ -131,6 +141,10 @@ async function api(request, env, ctx, url, config) {
     await quota(env, `create:${session.hash}`, 12, 3600000, 'new_game_rate_limit'); await quota(env, `create-ip:${remote}`, 60, 3600000, 'new_game_rate_limit');
     return json(await createMatch(env, session, await readJson(request)), 201);
   }
+  // One opponent step of the caller's own finished match, and the evidence file about it. The file goes to the caller only.
+  const step = path.match(/^\/api\/reports\/log\/([a-zA-Z0-9-]{1,80})\/(\d{1,5})(\/evidence)?$/);
+  if (step?.[3] && !rate.allow(`evidence:${session.hash}`, 30, 60000)) throw httpError(429, 'analytics_rate_limit');
+  if (step && method === (step[3] ? 'POST' : 'GET')) return json(step[3] ? await evidence(env, session, step[1], Number(step[2]), await readJson(request)) : await turnDetail(env, session, step[1], Number(step[2])));
   const match = path.match(/^\/api\/matches\/([a-zA-Z0-9-]{1,80})(?:\/(start|actions|events|analytics|replay|reveal|telemetry))?$/);
   if (match) {
     const [, id, action] = match;

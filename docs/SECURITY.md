@@ -13,13 +13,23 @@
 | Ranked answer leakage | Explicit public projection; no opponent digits, action IDs, proof cells, probability keys or candidate evidence in unfinished ranked analytics. |
 | Session exposure | Random opaque tokens, hashes in D1, HttpOnly/SameSite cookies, Secure in production, rotation at login. |
 | CSRF | Matching Origin and synchronizer token on browser mutations. |
-| XSS | `textContent`, fixed templates, no user HTML, restrictive CSP and allowed static files only. |
+| XSS | `textContent`, fixed templates, no user HTML, restrictive CSP and allowed static files only. Pages outside Discord also allow Google Tag Manager and Analytics hosts, without `unsafe-inline` or `unsafe-eval` ([GOOGLE-ANALYTICS.md](GOOGLE-ANALYTICS.md)). |
 | SQL injection | Prepared parameters; enumerated filters for dynamic query fragments. |
 | CSV formula injection | Quoted CSV plus prefix protection for common formula-triggering cells. |
 | Secret logging | Normalized routes without query strings; whitelist telemetry; no raw provider prompt/token logging. |
 | Unbounded requests | JSON/body/candidate/response limits, per-isolate and D1-backed rate limits, D1-reserved daily/hourly provider quotas, per-match provider/event budgets, per-request opponent step budgets and active-match caps. |
 | Silent fallback | Downgrade to practice before heuristic application; clear source labels. |
 | Analytics overreach | Optional client observations off by default, separate trust tags, export/delete, lazy purge and restricted operator routes. |
+
+### Reports and other players
+
+Scope and ownership are decided in `server/reporting.js`, never by the page. Server and channel views need the same fresh, user-bound launch context as the leaderboards. Shared views return counts. They name a player only if that scope's leaderboards already do, which takes a verified ranked completion; that player's other verified ranked attempts, solved or not, then count in their record. Shared views and leaderboards return no Discord id, session hash, server or channel id, and no match id except the caller's own.
+
+To look at one named player, the page sends back a `ref`: the player's id under AES-GCM, with the verified scope as associated data and a key derived from `LAUNCH_SIGNING_KEY`. It reveals nothing, cannot be altered, and does not open in another server, channel or the world view. Rotating the key only makes open pages ask for a new list.
+
+The page empties every panel of the chosen scope, hidden ones and the leaderboard included, when the scope or a filter changes or the server refuses, and drops answers that arrive late.
+
+The log, its detail and its evidence file open for the match owner only, after the match. The evidence file of a daily puzzle waits until its UTC day is over, because others are still solving it. Request metrics record these routes without the match id.
 
 ## Boundaries that remain
 

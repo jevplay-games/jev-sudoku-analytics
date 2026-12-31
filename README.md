@@ -14,7 +14,7 @@
 
 Typedoku is a browser Sudoku race: you and Jev receive the same puzzle on separate boards, and the first correct completion wins. Jev answers each move as a typed `Choice` request, so its digits come with validated decision evidence. The game is a single-page app with no front-end build step. It runs on a Cloudflare Worker with D1, and the same Worker handler can run locally through a small Node adapter.
 
-The live game is part of [jevplay.games](https://jevplay.games). Its canonical address, set in `wrangler.jsonc`, is typedoku.jevplay.games. It was called Sudoku Duel before the rename. A TypeSafe key enables Jev decisions; without one, the opponent is labeled **Local heuristic** and all games are practice. A configured key alone does not prove that provider access is working.
+The live game is part of [jevplay.games](https://jevplay.games). Its address, set in `wrangler.jsonc`, is sudoku.jevplay.games; a move to typedoku.jevplay.games is planned but has not happened. The game was called Sudoku Duel before it was renamed. A TypeSafe key enables Jev decisions; without one, the opponent is labeled **Local heuristic** and all games are practice. A configured key alone does not prove that provider access is working.
 
 ## Play
 
@@ -37,7 +37,9 @@ Opponent difficulty changes techniques and decision budgets, not random mistakes
 | Analytics | Solving cadence, edit heatmaps, progress leads, candidate and technique metrics, confidence and entropy, inference, preprocessing and pacing distributions, usage and cost completeness, optional browser telemetry, personal history, operator funnels, activity and retention, and exports. |
 | Operations | Cloudflare Workers and D1, bounded lazy maintenance with no cron, D1-reserved provider quotas, privacy controls, and JSON operational events. |
 
-Open **Analytics** during or after a game to see a progress step chart, an 81-cell edit heatmap, solving, decision and reliability panels, a technique table, a decision audit, and a versioned JSON report.
+**Play** and **Reports** are the two main views. Reports covers the board and leaves a running race alone. It has your record, named players, matches, the world and your verified Discord server or channel, with filters and denominators, and a step-by-step **Jev log** of your finished matches. A Jev decision you disagree with can be downloaded as a sanitized *Jagged* JSON file; the file is not sent for you.
+
+Open **Reports, Match report** during or after a game to see a progress step chart, an 81-cell edit heatmap, solving, decision and reliability panels, a technique table, a decision audit, and a versioned JSON report.
 
 ![The analytics workbench during a practice race: a progress step chart, an 81-cell edit heatmap and the solving and decision panels.](reports/desktop-analytics.png)
 
@@ -69,7 +71,7 @@ npm run puzzles -- --days 7                  # ranked daily puzzles into the loc
 npm run puzzles -- --days 7 --sql .data/challenges.sql   # or emit SQL for wrangler d1 execute
 npm run analytics -- --days 30 --out reports/operator.json
 npm run maintenance -- --integrity           # local database file only
-npm run deploy                               # wrangler deploy (Worker jev-typedoku)
+npm run deploy                               # wrangler deploy (Worker jev-sudoku)
 npm run db:remote                            # D1 migrations (database keeps its pre-rename name)
 npm run discord:register                     # (re)register /jev typedoku
 ```
@@ -154,6 +156,7 @@ The local, test, maintenance, benchmark, puzzle, analytics, deployment, migratio
 - [Workers design](docs/WORKERS.md): match lifecycle without timers, voiding semantics, integrity, CPU and query measurements, and remaining risks.
 - [Architecture and API](docs/ARCHITECTURE.md): boundaries, decisions, schemas, diagrams, and endpoint contracts.
 - [Analytics dictionary](docs/ANALYTICS.md): metrics, distributions, costs, privacy, reports, and interpretation.
+- [Google Analytics](docs/GOOGLE-ANALYTICS.md): events, consent defaults, live Worker and rollback.
 - [Discord Activity](docs/ACTIVITY.md): running the game inside Discord.
 - [Security and limitations](docs/SECURITY.md): threat coverage and remaining risks.
 - [Testing and release evidence](docs/TESTING.md): checks and untested boundaries.
@@ -174,7 +177,7 @@ fixtures/               Golden candidates, rule cases and a pre-rename replay
 tests/                  node:test suites
 docs/                  Deployment, Workers design, architecture, analytics, security, testing, sources
 reports/                Current screenshots and release evidence (history; not rewritten by the rename)
-wrangler.jsonc          Worker jev-typedoku, routes, D1 binding, vars
+wrangler.jsonc          Worker jev-sudoku, route, D1 binding, vars
 ```
 
 ### Release boundaries

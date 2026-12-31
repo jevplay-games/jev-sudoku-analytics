@@ -114,7 +114,7 @@ Browser mutations use `application/json`, a same-origin `Origin`, the HttpOnly s
 | `POST /api/logout` | Revoke current session. |
 | `POST /api/discord/interactions` | Signature-verified ping or `/jev typedoku`; ephemeral personal launch link. |
 | `POST /api/context` | `{launch}`; redeem signed user-bound context once. |
-| `POST /api/matches` | `{requestId,difficulty,mode}`; reserve server-selected puzzle. Givens are withheld until start. |
+| `POST /api/matches` | `{requestId,difficulty,mode,clock?}`; reserve server-selected puzzle. Givens are withheld until start, except with `clock: "first-input"` (practice only): the board is returned at once and the first action or `/start` begins the race. |
 | `POST /api/matches/:id/start` | `{}`; start owner match and return first board snapshot. |
 | `POST /api/matches/:id/actions` | `{requestId,expectedHumanRevision,action}`; validate and record owner edit. |
 | `GET /api/matches/:id` | Owner-only public snapshot. This is the poll: it also applies any opponent step that has become due (bounded per request). |
@@ -123,7 +123,13 @@ Browser mutations use `application/json`, a same-origin `Origin`, the HttpOnly s
 | `GET /api/matches/:id/analytics` | Owner authorized report; optional `format=csv`; `evidence=omit` drops per-decision candidate evidence; full evidence above 350 KB is `413 evidence_too_large` (use the replay); live ranked redaction. |
 | `GET /api/matches/:id/replay` | Owner-only completed replay, served as the stored events verbatim. |
 | `POST /api/matches/:id/telemetry` | `{events:[{id,name,properties}]}`; opt-in required; max50 bounded observations per batch. |
-| `GET /api/leaderboard` | `scope,date,difficulty,limit,cursor`; World public, community scope authorized. |
+| `GET /api/leaderboard` | `scope,date,difficulty,limit,cursor`; World public, community scope authorized. Rows carry rank, name, time, winner and `you`; never a match or Discord id. |
+| `GET /api/reports/overview` | `scope=me,world,server,channel` plus `period,difficulty,opponent,mode,outcome` and, in a shared scope, `player`. Record, trends, race and opponent-step figures with their denominators. Shared scopes are cached for a minute per isolate. |
+| `GET /api/reports/players` | Same filters, `cursor`. Named players only (see SECURITY.md); each has an opaque `ref` for the `player` filter that opens only in the scope it came from. |
+| `GET /api/reports/matches` | Same filters, `sort=newest,oldest,fastest,longest`, `cursor`. `id` and `reason` are present on the caller's own matches only. |
+| `GET /api/reports/log` | Owner only. `match` (or the latest matches), `source`, `issue`, `cursor`. One row per opponent step of finished matches. |
+| `GET /api/reports/log/:id/:sequence` | Owner only, finished matches only: position, offered steps, question, answer, calls, outcome and a `missing` list. |
+| `POST /api/reports/log/:id/:sequence/evidence` | `{expectedMove,reason}`; returns the Jagged evidence file to the caller. Nothing is stored or sent. `409 daily_puzzle_still_open` until the UTC day of a daily puzzle is over. |
 | `GET /api/analytics/me` | Most recent200 owned matches with coverage-labeled aggregates. |
 | `GET /api/analytics/operator` | Authorized aggregate; `days`1–365 and optional difficulty; cached five minutes (`fresh=1` bypasses). |
 | `POST /api/privacy` | `{telemetryConsent:boolean}`; disabling deletes owned optional observations; reports rebuild from what remains when read. |
@@ -166,6 +172,8 @@ The Worker uses no Node built-ins and there are zero npm dependencies. Modules a
 ## Deliberate release choices
 
 Offline continuation operates only after loading the application and creates a separate, explicitly unranked local copy. It is not an installable offline PWA. Its heuristic opponent restarts from the givens. Restored server attempts are downgraded before any official continuation.
+
+Loading the page shows a practice board at once, or rejoins the race in progress. The clock, the opponent and any provider call wait for the player's first digit or pencil mark, so a page that is only opened, reloaded or left alone costs nothing. That leaves the player free to study the board first, which is why the match configuration records `clock: "first-input"`. "Start new duel" keeps its countdown and starts the clock itself. Ranked play always needs the player's own choice. On a first visit with no reachable server, or when the server refuses a new race, the page starts a local practice board from one bundled pool puzzle (`public/shared/puzzle-transform.js`), labeled as the heuristic. If this browser has a saved attempt that the server cannot confirm, nothing is started and the offline button is offered instead.
 
 Prepared unique daily puzzles are not overwritten. Advanced logical techniques exist, but the two-family smoke benchmark does not calibrate human difficulty or establish which profile is faster. Stronger techniques can consume more paced elementary actions.
 

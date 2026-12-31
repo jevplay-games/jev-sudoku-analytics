@@ -1,0 +1,49 @@
+/* The Play / Reports switch and the Reports view. Colours, type and spacing are the shared tokens in brand.css; the two chart colours are the
+   pair game.css already uses for the players. Nothing here relies on colour alone: tabs carry an underline, chart parts a legend and a fixed
+   order, and the played and proposed squares different outlines plus words. */
+:root{--view-bar:52px}
+.view-bar{display:flex;gap:var(--s2);width:100%;max-width:var(--shell);height:var(--view-bar);margin:0 auto;padding:var(--s2) var(--s4) 0}
+.view-bar button{min-width:7rem;font-size:var(--fs-lg);background:var(--grey)}
+.view-bar button[aria-current=page]{background:var(--ink);color:var(--paper);text-decoration:underline;text-decoration-color:var(--magenta);text-decoration-thickness:3px;text-underline-offset:6px;box-shadow:none}
+/* The board is sized from the window height; it gives up exactly the height of the switch. */
+.sudoku-board.jv-fit{max-width:min(100%,max(var(--fit-max,560px),32vw),calc(100vh - var(--header-h) - var(--view-bar) - var(--fit-reserve,220px)))}
+@supports(height:1dvh){.sudoku-board.jv-fit{max-width:min(100%,max(var(--fit-max,560px),32vw),calc(100dvh - var(--header-h) - var(--view-bar) - var(--fit-reserve,220px)))}}
+@media(max-height:560px) and (min-width:560px){.boards .board-card.is-human{--bs:min(calc(100vh - var(--header-h) - var(--view-bar) - 5.5rem),44vw)}@supports(height:1dvh){.boards .board-card.is-human{--bs:min(calc(100dvh - var(--header-h) - var(--view-bar) - 5.5rem),44vw)}}}
+/* Picture-in-picture shows the board whichever view was open. */
+@media(max-height:420px) and (max-width:640px){:root{--view-bar:0px}#view-play[hidden]{display:flex!important}}
+@media(max-width:600px){.view-bar{padding-inline:var(--s3)}.view-bar button{flex:1;min-width:0}}
+
+.reports>*+*{margin-top:var(--s4)}.reports>[hidden]+*{margin-top:0}.reports-head{padding:0}.reports h1{margin:0}.reports h1:focus{outline:none}.reports .section-heading h2{font-size:var(--fs-xl);margin:0}
+.reports .muted{font-size:var(--fs-xs);line-height:1.6}.reports h4{font-size:var(--fs-sm);margin:0 0 var(--s2)}
+.race-strip{display:flex;flex-wrap:wrap;gap:var(--s3);align-items:center;justify-content:space-between;padding:var(--s3) var(--s4);border:1px solid var(--ink);border-left:6px solid var(--chart-human);background:var(--paper);font-size:var(--fs-sm);box-shadow:var(--drop-sm)}
+.tabs{display:flex;gap:var(--s1);overflow-x:auto;padding:var(--s1);border:1px solid var(--ink);background:var(--grey)}
+.tabs button{flex:none;border-color:transparent;background:none;box-shadow:none;padding:var(--s2) var(--s3)}.tabs button[aria-selected=true]{background:var(--paper);border-color:var(--ink);box-shadow:inset 0 -4px 0 var(--magenta)}.tabs button:focus-visible{outline-offset:-3px}
+.report-filters{padding:var(--s4);background:var(--grey);border:1px solid var(--ink);box-shadow:var(--raise)}.report-filters p{margin:var(--s3) 0 0}
+.scope-switch button{flex:1 1 auto}.filter-row,.row-actions{display:flex;flex-wrap:wrap;align-items:end;gap:var(--s3)}
+.reports label:not(.consent,.button){display:flex;flex-direction:column;gap:var(--s2);font-size:var(--fs-xs);color:var(--ink)}
+.report-block{margin-top:var(--s5);min-width:0}.report-block>h3{font-size:var(--fs-md);margin:0 0 var(--s2)}.report-heading{margin-top:var(--s6)!important}
+.report-columns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:var(--s5)}.report-columns>*{min-width:0}
+.report-note{margin-top:var(--s3);padding:var(--s3) var(--s4);border:1px solid var(--ink);background:var(--paper);font-size:var(--fs-xs)}.report-note ul{margin:var(--s2) 0 0;padding-left:var(--s5)}
+.reports td{vertical-align:top}.reports .jv-link-btn{min-height:var(--tap);border:0;box-shadow:none;background:none;padding:0 var(--s1)}
+.row-tag{display:inline-block;margin-left:var(--s1);padding:0 var(--s1);border:1px solid var(--ink);background:var(--paper);font-weight:700}.row-tag.is-bad{margin:0;background:var(--ink);color:var(--paper)}
+
+.trend{display:block;width:100%;height:auto;max-height:260px}.trend-grid{stroke:var(--line-soft);stroke-width:1}.trend-text{fill:var(--ink);font-size:12px}.trend-hit{fill:transparent}
+.trend-bar.is-win{fill:var(--chart-human)}.trend-bar.is-draw{fill:#8A8A8A}.trend-bar.is-loss{fill:var(--chart-jev)}g:hover>.trend-hit{fill:var(--line-soft)}
+.trend-box{padding:var(--s3);border:1px solid var(--ink);background:var(--paper)}.trend-legend{display:flex;flex-wrap:wrap;gap:var(--s4);font-size:var(--fs-xs)}
+.trend-legend span::before{content:"";display:inline-block;width:12px;height:12px;margin-right:var(--s2);vertical-align:-1px;border:1px solid var(--ink)}
+.trend-legend .is-win::before{background:var(--chart-human)}.trend-legend .is-draw::before{background:#8A8A8A}.trend-legend .is-loss::before{background:var(--chart-jev)}
+@media(max-width:600px){.trend-text{font-size:20px}}
+
+.log-detail{margin-top:var(--s5);padding-top:var(--s4);border-top:3px solid var(--ink)}.log-detail h3:focus{outline:none}.decided{font-size:var(--fs-sm)!important;color:var(--ink)!important}
+.log-board{max-width:24rem;margin:0 0 var(--s3)}
+.log-board .cell.is-proposed{outline:3px dashed var(--ink);outline-offset:-4px}.log-board .cell.is-played{box-shadow:inset 0 0 0 4px var(--magenta),inset 0 0 0 5px var(--ink)}
+.mark-legend{display:flex;flex-wrap:wrap;gap:var(--s4)}.mark-legend span::before{content:"";display:inline-block;width:14px;height:14px;margin-right:var(--s2);vertical-align:-2px;background:var(--paper)}
+.mark-legend .is-proposed::before{outline:2px dashed var(--ink);outline-offset:-2px}.mark-legend .is-played::before{box-shadow:inset 0 0 0 3px var(--magenta),inset 0 0 0 4px var(--ink)}
+.reports .metric-row dd{text-align:right;overflow-wrap:anywhere}
+.question{padding:var(--s3);border:1px solid var(--line-soft);background:var(--paper);font-size:var(--fs-xs)}
+.flag-box{margin-top:var(--s5);padding:var(--s4);border:1px solid var(--ink);background:var(--paper)}.flag-form{display:grid;gap:var(--s3);margin-top:var(--s3)}.flag-form .field{display:grid;gap:var(--s2)}
+.flag-form select,.flag-form textarea{width:100%;max-width:40rem;font:inherit;font-size:var(--fs-sm)}.flag-form textarea{padding:var(--s2);border:1px solid var(--ink);border-radius:0;background:var(--paper);color:var(--text);resize:vertical}
+.evidence-file{max-height:24rem;overflow:auto;padding:var(--s3);border:1px solid var(--ink);background:var(--grey);color:var(--ink);font-size:var(--fs-xs);line-height:1.5;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:899px){.report-columns{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.report-filters .filter-row label{flex:1 1 45%;min-width:0}.report-filters select{width:100%}.scope-switch{display:grid;grid-template-columns:1fr 1fr}.reports .section-heading{align-items:flex-start}}
+@media print{.view-bar,.tabs,.report-filters,.race-strip,.flag-box{display:none!important}}

@@ -11,6 +11,8 @@ export function createMatchState(givens,config={}) {
     human:{values:[...clues],undo:[],revision:0,finishMs:null,forfeited:false},
     jev:{values:[...clues],eliminated:Array(81).fill(0),branches:[],revision:0,finishMs:null,status:'ready',lastActionMs:0}};
 }
+/** config.clock of a practice match whose puzzle is on show before the race: the owner's first input starts it, not the page load. */
+export const FIRST_INPUT='first-input';
 export function raceOutcome(s) {
   if(s.human.forfeited) return 'jev';
   const h=s.human.finishMs,j=s.jev.finishMs;
@@ -60,9 +62,10 @@ export function advanceState(state,event,options={}) {
 }
 export function publicState(state,{reveal=false}={}) {
   const s=state, hidden=s.eligibility==='ranked' && s.phase!=='finished' && !reveal;
+  const sealed=s.phase==='ready' && !(s.config.clock===FIRST_INPUT && s.config.mode==='practice');
   return {schemaVersion:s.schemaVersion,rulesVersion:s.rulesVersion,phase:s.phase,sequence:s.sequence,elapsedMs:s.elapsedMs,
-    config:s.config,givens:s.phase==='ready'?null:s.givens,eligibility:s.eligibility,ineligibleReason:s.ineligibleReason,
-    outcome:s.outcome,human:s.phase==='ready'?null:{values:s.human.values,revision:s.human.revision,canUndo:!!s.human.undo.length,finishMs:s.human.finishMs,forfeited:s.human.forfeited},
-    jev:s.phase==='ready'?null:{values:hidden?s.jev.values.map((d,i)=>s.givens[i] || (d?-1:0)):s.jev.values,
+    config:s.config,givens:sealed?null:s.givens,eligibility:s.eligibility,ineligibleReason:s.ineligibleReason,
+    outcome:s.outcome,human:sealed?null:{values:s.human.values,revision:s.human.revision,canUndo:!!s.human.undo.length,finishMs:s.human.finishMs,forfeited:s.human.forfeited},
+    jev:sealed?null:{values:hidden?s.jev.values.map((d,i)=>s.givens[i] || (d?-1:0)):s.jev.values,
       filled:s.jev.values.filter(Boolean).length,revision:s.jev.revision,status:s.jev.status,finishMs:s.jev.finishMs,hidden}};
 }

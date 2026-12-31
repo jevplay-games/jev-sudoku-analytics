@@ -54,6 +54,29 @@ export function requireCsrf(request, session, origin, activityOrigin = null) {
   const allowed = requestOrigin === origin || (session?.via === 'bearer' && !!activityOrigin && requestOrigin === activityOrigin);
   if (!session || !allowed || !same(request.headers.get('x-csrf-token'), session.csrf)) throw httpError(403, 'csrf_rejected');
 }
+// Opaque player references for the Reports filters. A reference is the player's id under authenticated encryption, with the verified scope it was
+// issued for as associated data: it shows nothing, cannot be made up, and does not open in another server, channel or the world view.
+const REF_WIDTH = 24;
+async function refKeys(secret) {
+  const derive = use => crypto.subtle.digest('SHA-256', utf8(`${secret}|player-ref-v1|${use}`));
+  return { seal: await crypto.subtle.importKey('raw', await derive('seal'), { name: 'AES-GCM' }, false, ['encrypt', 'decrypt']), nonce: await crypto.subtle.importKey('raw', await derive('nonce'), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']) };
+}
+export const refScope = (scope, context) => scope === 'server' ? `server|${context.guildId}` : scope === 'channel' ? `channel|${context.guildId}|${context.channelId}` : scope;
+export async function playerRefs(secret, boundTo) {
+  const keys = await refKeys(secret), additionalData = utf8(boundTo);
+  return {
+    // The nonce is derived from the scope and the id, so one player keeps one reference within a scope and no nonce is used for two inputs.
+    async seal(id) {
+      const iv = new Uint8Array(await crypto.subtle.sign('HMAC', keys.nonce, utf8(`${boundTo}|${id}`))).slice(0, 12);
+      const sealed = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv, additionalData }, keys.seal, utf8(String(id).padEnd(REF_WIDTH)))), all = new Uint8Array(12 + sealed.length);
+      all.set(iv); all.set(sealed, 12); return b64url(all);
+    },
+    async open(ref) {
+      try { const all = fromB64url(ref); return text(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: all.slice(0, 12), additionalData }, keys.seal, all.slice(12))).trimEnd(); }
+      catch { return null; }
+    }
+  };
+}
 /**
  * Per-isolate, in-memory limiter. It is a best-effort brake on cheap reads only: an isolate can be evicted or duplicated at any
  * time. Anything that spends money or writes durable state uses the D1-backed reserve()/quota() in db.js instead.
