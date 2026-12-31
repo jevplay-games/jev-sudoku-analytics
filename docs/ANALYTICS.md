@@ -1,6 +1,6 @@
 # Analytics specification and metric dictionary
 
-**Implementation:** `shared/analytics.js`, `server/telemetry.js`, `server/reports.js`, `public/analytics-ui.js`.
+**Implementation:** `shared/analytics.js`, `server/telemetry.js`, `server/reports.js`, `server/reporting.js`, `public/shared/jevlog.js`, `public/analytics-ui.js`, `public/reports.js`.
 
 **Schemas:** `analytics-v1` per match; `operator-analytics-v1` operator summary; `benchmark-v1` headless experiments. These identifiers describe the shipped schemas, not an externally standardized format.
 
@@ -151,6 +151,30 @@ A user closing the page can lose the last batch. Durations can overlap or be fab
 Summary fields include games, finished, validFinished, voided, inProgress, completed, wins/losses/draws, winRate, completionRate, current/best streak, ranked/practice results, solve-time distribution, actions, provider requests/tokens and perDifficulty.
 
 Win rate uses `wins / validFinished`; completion rate uses completed valid finished games divided by validFinished. Voids do not become losses/draws or reset the valid-result streak. Streaks apply to the returned history window, not an implied all-time record. Per-difficulty completion distributions remain descriptive; do not mix profile strength with puzzle difficulty or cross-puzzle leaderboard ordering.
+
+### Reports view
+
+`GET /api/reports/*` counts finished, started matches in D1. Voided matches are counted and left out of every rate. Each rate is returned with its numerator and denominator, and win rate also with a 95% Wilson interval, because a few games say little.
+
+| Figure | Definition |
+|---|---|
+| Solve time | `human_ms` of counted matches that the player solved. Percentiles are nearest-rank, unlike the interpolated ones in the per-match report. |
+| Ending | Derived from both finish times and the outcome. "Gave up" means a loss that neither side solved. |
+| Opponent | `jev`, `local` (no key configured) or `fallback` (Jev dropped out and the local rules finished). A voided match whose opponent never moved is `unknown`. |
+| Guess right | An `assume` step whose digit equals the finished grid. Counted only when either side finished it; otherwise unknown. Every other step is a certified deduction and is wrong only if it rests on a wrong guess, so it is not scored. |
+| Look-ahead contradiction | The played step's own preview, which Jev was given, already contradicted itself. |
+| Lead over the second choice | Difference between the two highest probabilities. |
+| Calls | Server-recorded provider calls of the same matches, including calls for steps that were never played. |
+
+Step figures read the newest matches until 150 matches or 2,500 recorded events, whichever comes first, and say how many matches that was. The log without a chosen match reads the newest 25 matches under the same event limit.
+
+### Jev log and Jagged evidence
+
+The log row and detail are built field by field from an allowlist in `public/shared/jevlog.js`. The position is rebuilt from the opponent's own recorded steps and shown only if it matches the recorded `stateHash`; the offered steps and the question only if they match `candidateSetHash`. A provider call is not linked to its step when stored, so calls are shown per step only while their order, counts, tokens and times agree. Whatever fails a check, or was not recorded by an older version, is listed in `missing`.
+
+Jev's own choice (`providerChoice`) and the played step differ only on a tie, where the game uses its fixed order. Forced, local and fallback steps are never described as Jev's and cannot be reported. Jev returns no reasoning, so none is shown.
+
+A Jagged file (`jevplay-jagged-report`, version 1) is made when the owner picks a step they expected and gives a reason. It holds the position, pencil marks, offered steps with Jev's probabilities, the question, versions, timing and outcome. It holds no player, match, server or channel id and not the finished grid. The reason is the player's own words with links, addresses, mentions, names, ids and tokens removed. The player downloads it; the game sends it nowhere.
 
 ## 9. Operator analytics
 

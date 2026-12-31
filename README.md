@@ -37,7 +37,9 @@ Opponent difficulty changes techniques and decision budgets, not random mistakes
 | Analytics | Solving cadence, edit heatmaps, progress leads, candidate and technique metrics, confidence and entropy, inference, preprocessing and pacing distributions, usage and cost completeness, optional browser telemetry, personal history, operator funnels, activity and retention, and exports. |
 | Operations | Cloudflare Workers and D1, bounded lazy maintenance with no cron, D1-reserved provider quotas, privacy controls, and JSON operational events. |
 
-Open **Analytics** during or after a game to see a progress step chart, an 81-cell edit heatmap, solving, decision and reliability panels, a technique table, a decision audit, and a versioned JSON report.
+**Play** and **Reports** are the two main views. Reports covers the board and leaves a running race alone. It has your record, named players, matches, the world and your verified Discord server or channel, with filters and denominators, and a step-by-step **Jev log** of your finished matches. A Jev decision you disagree with can be downloaded as a sanitized *Jagged* JSON file; nothing is sent for you.
+
+Open **Reports, Match report** during or after a game to see a progress step chart, an 81-cell edit heatmap, solving, decision and reliability panels, a technique table, a decision audit, and a versioned JSON report.
 
 ![The analytics workbench during a practice race: a progress step chart, an 81-cell edit heatmap and the solving and decision panels.](reports/desktop-analytics.png)
 

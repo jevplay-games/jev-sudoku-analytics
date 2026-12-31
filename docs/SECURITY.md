@@ -21,6 +21,16 @@
 | Silent fallback | Downgrade to practice before heuristic application; clear source labels. |
 | Analytics overreach | Optional client observations off by default, separate trust tags, export/delete, lazy purge and restricted operator routes. |
 
+### Reports and other players
+
+Scope and ownership are decided in `server/reporting.js`, never by the page. Server and channel views need the same fresh, user-bound launch context as the leaderboards. Shared views return counts. They name a player only if that scope's leaderboards already do, which takes a verified ranked completion; that player's other verified ranked attempts, solved or not, then count in their record. Shared views and leaderboards return no Discord id, session hash, server or channel id, and no match id except the caller's own.
+
+To look at one named player, the page sends back a `ref`: the player's id under AES-GCM, with the verified scope as associated data and a key derived from `LAUNCH_SIGNING_KEY`. It reveals nothing, cannot be altered, and does not open in another server, channel or the world view. Rotating the key only makes open pages ask for a new list.
+
+The page empties every panel of the chosen scope, hidden ones and the leaderboard included, when the scope or a filter changes or the server refuses, and drops answers that arrive late.
+
+The log, its detail and its evidence file open for the match owner only, after the match. The evidence file of a daily puzzle waits until its UTC day is over, because others are still solving it. Request metrics record these routes without the match id.
+
 ## Boundaries that remain
 
 **Verification is not cheat-proofing.** A user can solve externally, share solutions, automate legal inputs, create multiple Discord accounts, or modify local code. Recorded legal moves do not prove unaided human reasoning. This release does not make a cheating-probability claim or attempt device fingerprinting.

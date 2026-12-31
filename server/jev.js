@@ -1,16 +1,11 @@
-import { digits,candidateMasks,label,canonical,invariant } from '../public/shared/sudoku.js';
+import { canonical,invariant } from '../public/shared/sudoku.js';
+import { encodeJevState,questionsFor } from '../public/shared/jev-request.js';
 import { heuristicChoice } from '../public/shared/sudoku-ai.js';
 import { hash } from './util.js';
+export { encodeJevState };
 const wait=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 // Smallest increment the provider reports probabilities on.
 export const PROBABILITY_GRAIN=0.01;
-export function encodeJevState(board,givens,candidates) {
-  const rows=a=>Array.from({length:9},(_,i)=>a.slice(i*9,i*9+9).join(''));
-  const masks=candidateMasks(board.values,board.eliminated);
-  return {rules:{boardSize:9,boxSize:3,objective:'Complete a valid Sudoku grid using few solving actions.'},givens:rows(givens),values:rows(board.values),
-    candidateDigits:Object.fromEntries(masks.flatMap((m,i)=>m?[[label(i),digits(m)]]:[])),branchDepth:board.branches.length,
-    candidates:candidates.map(a=>({id:a.id,kind:a.kind,cell:a.cell===undefined?null:label(a.cell),digit:a.digit??null,technique:a.proof.technique,proof:a.proof,features:a.features}))};
-}
 export function validateResponse(body,candidates,model) {
   invariant(body&&body.model===model,'wrong_model');
   const a=body.answers?.next_action;
@@ -51,8 +46,7 @@ export class JevAdapter {
       candidateEvidence:candidates.map(c=>({id:c.id,kind:c.kind,cell:c.cell??null,digit:c.digit??null,proof:c.proof,features:c.features}))};
     if(forceLocal||!this.config.jevKey) return {...common,actionId:heuristicChoice(candidates).id,source:'heuristic',model:null,latencyMs:0,attempts:0};
     if(candidates.length===1) return {...common,actionId:candidates[0].id,source:'forced',model:null,latencyMs:0,attempts:0};
-    const state=encodeJevState(board,givens,candidates);
-    const body={model:this.config.jevModel,state,questions:{next_action:{type:'choice',instructions:'Select the supplied action most likely to reduce remaining Sudoku solving work. Favor productive certified deductions. Avoid unnecessary branching and contradictions. Evaluate only the supplied board and candidate actions.',criteria:Object.fromEntries(candidates.map(c=>[c.id,{kind:c.kind,cell:c.cell===undefined?null:label(c.cell),digit:c.digit??null,technique:c.proof.technique,features:c.features}]))}}};
+    const body={model:this.config.jevModel,state:encodeJevState(board,givens,candidates),questions:questionsFor(candidates)};
     const started=performance.now();let reason='provider_unavailable',attempts=0;
     for(let retry=0;retry<2;retry++){
       if(!(await this.reserve())){reason='provider_quota_limit';break;}
