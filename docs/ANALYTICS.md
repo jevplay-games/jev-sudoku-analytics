@@ -126,7 +126,7 @@ No per-provider retry counter is fabricated. Request-attempt records preserve th
 
 ## 7. Optional browser telemetry
 
-Collection starts only after the user enables it under **My stats & privacy**. No advertising or external analytics SDK is included. Browser events are batched, allowlisted, bounded, deduplicated per match, and tagged `trust='client'`.
+Collection starts only after the user enables it under **My stats & privacy**. No advertising SDK is included, and these observations are not sent to Google Analytics, which counts visits and duels separately ([GOOGLE-ANALYTICS.md](GOOGLE-ANALYTICS.md)). Browser events are batched, allowlisted, bounded, deduplicated per match, and tagged `trust='client'`.
 
 | Allowed event | Properties / interpretation |
 |---|---|

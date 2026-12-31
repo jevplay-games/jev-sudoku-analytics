@@ -7,6 +7,10 @@ needs no server, no container and no paid plan. The earlier Docker/Caddy/systemd
 Read [WORKERS.md](WORKERS.md) first if you want to know *why* it is built this way (no timers, lazy scheduling, CPU and
 query budgets, what happens to an abandoned match). This page is the operator checklist.
 
+> On 2026-12-31 the rename had not happened on Cloudflare: `sudoku.jevplay.games` is served by the Worker `jev-sudoku`, and `jev-typedoku` and
+> `typedoku.jevplay.games` do not exist. Do not run `npm run deploy` with the committed `wrangler.jsonc` before the cutover. See
+> [GOOGLE-ANALYTICS.md](GOOGLE-ANALYTICS.md#live-deployment-and-rollback).
+
 ## What is deployed
 
 | Piece | Where |

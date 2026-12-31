@@ -13,7 +13,7 @@
 | Ranked answer leakage | Explicit public projection; no opponent digits, action IDs, proof cells, probability keys or candidate evidence in unfinished ranked analytics. |
 | Session exposure | Random opaque tokens, hashes in D1, HttpOnly/SameSite cookies, Secure in production, rotation at login. |
 | CSRF | Matching Origin and synchronizer token on browser mutations. |
-| XSS | `textContent`, fixed templates, no user HTML, restrictive CSP and allowed static files only. |
+| XSS | `textContent`, fixed templates, no user HTML, restrictive CSP and allowed static files only. Pages outside Discord also allow Google Tag Manager and Analytics hosts, without `unsafe-inline` or `unsafe-eval` ([GOOGLE-ANALYTICS.md](GOOGLE-ANALYTICS.md)). |
 | SQL injection | Prepared parameters; enumerated filters for dynamic query fragments. |
 | CSV formula injection | Quoted CSV plus prefix protection for common formula-triggering cells. |
 | Secret logging | Normalized routes without query strings; whitelist telemetry; no raw provider prompt/token logging. |

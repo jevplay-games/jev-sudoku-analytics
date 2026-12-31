@@ -134,7 +134,7 @@ export function createReports({api,download,friendly,openMatch,openTab,identity,
       p&&t.after?el('details',null,el('summary',null,'Board after the step'),position(t.after.rows,p.givens,[[t.actual,'is-played','Played']],'Opponent board after this step'),t.after.contradiction?el('p','muted','This position contradicts itself, so a guess before it was wrong.'):null):null,
       el('p','muted',t.reasoning),flagForm(t,key,board));
   }
-  /** Flag → expected step and reason → review the exact file → download. Nothing is sent from here. */
+  /** Flag → expected step and reason → review the exact file → download. The file is not sent from here. */
   function flagForm(t,key,board){
     if(!t.flag.allowed)return el('section','flag-box',el('h4',null,'Report a bad decision'),el('p','muted',t.flag.why,t.flag.heldUntil?` Come back after ${when(t.flag.heldUntil)}.`:''));
     const move=el('select'),reason=el('textarea'),status=el('p','muted'),review=el('div'),form=el('form','flag-form'),offered=new Set(t.candidates.map(c=>c.step.id)),others=t.legalSteps.filter(s=>s.id!==t.proposal.id),option=(value,text)=>{const o=el('option',null,text);o.setAttribute('value',value);return o;};
@@ -152,7 +152,7 @@ export function createReports({api,download,friendly,openMatch,openTab,identity,
       catch(err){status.textContent=problem(err);}finally{submit.disabled=false;}});
     const field=(label,control)=>{const l=el('label',null,label);l.setAttribute('for',control.id);return el('div','field',l,control);};
     form.append(field('The better step',move),field(`Why it is better (up to ${REASON_MAX} characters)`,reason),el('div','export-actions',submit),status,review);
-    return el('section','flag-box',el('h4',null,'Report a bad decision as Jagged'),el('p','muted','This makes a file for TypeSafe with the position, the offered steps and Jev’s answer. It holds no name, account, match or server id. Nothing is sent: you download the file and decide who gets it.',t.flag.why?` ${t.flag.why}`:''),form);
+    return el('section','flag-box',el('h4',null,'Report a bad decision as Jagged'),el('p','muted','This makes a file for TypeSafe with the position, the offered steps and Jev’s answer. It holds no name, account, match or server id. The file is not sent anywhere: you download it and decide who gets it.',t.flag.why?` ${t.flag.why}`:''),form);
   }
   // ----- filters
   const scopes=[...$('report-scope').querySelectorAll('[data-scope]')];

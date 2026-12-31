@@ -37,7 +37,7 @@ Opponent difficulty changes techniques and decision budgets, not random mistakes
 | Analytics | Solving cadence, edit heatmaps, progress leads, candidate and technique metrics, confidence and entropy, inference, preprocessing and pacing distributions, usage and cost completeness, optional browser telemetry, personal history, operator funnels, activity and retention, and exports. |
 | Operations | Cloudflare Workers and D1, bounded lazy maintenance with no cron, D1-reserved provider quotas, privacy controls, and JSON operational events. |
 
-**Play** and **Reports** are the two main views. Reports covers the board and leaves a running race alone. It has your record, named players, matches, the world and your verified Discord server or channel, with filters and denominators, and a step-by-step **Jev log** of your finished matches. A Jev decision you disagree with can be downloaded as a sanitized *Jagged* JSON file; nothing is sent for you.
+**Play** and **Reports** are the two main views. Reports covers the board and leaves a running race alone. It has your record, named players, matches, the world and your verified Discord server or channel, with filters and denominators, and a step-by-step **Jev log** of your finished matches. A Jev decision you disagree with can be downloaded as a sanitized *Jagged* JSON file; the file is not sent for you.
 
 Open **Reports, Match report** during or after a game to see a progress step chart, an 81-cell edit heatmap, solving, decision and reliability panels, a technique table, a decision audit, and a versioned JSON report.
 
@@ -156,6 +156,7 @@ The local, test, maintenance, benchmark, puzzle, analytics, deployment, migratio
 - [Workers design](docs/WORKERS.md): match lifecycle without timers, voiding semantics, integrity, CPU and query measurements, and remaining risks.
 - [Architecture and API](docs/ARCHITECTURE.md): boundaries, decisions, schemas, diagrams, and endpoint contracts.
 - [Analytics dictionary](docs/ANALYTICS.md): metrics, distributions, costs, privacy, reports, and interpretation.
+- [Google Analytics](docs/GOOGLE-ANALYTICS.md): events, consent defaults, live Worker and rollback.
 - [Discord Activity](docs/ACTIVITY.md): running the game inside Discord.
 - [Security and limitations](docs/SECURITY.md): threat coverage and remaining risks.
 - [Testing and release evidence](docs/TESTING.md): checks and untested boundaries.

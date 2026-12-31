@@ -75,7 +75,7 @@ def mount_test_page(page, base: str, force_bridge: bool = False) -> None:
     }""", saved)
     sources = {}
     for file in (ROOT/'public'/'shared').glob('*.js'): sources['/shared/'+file.name]=file.read_text()
-    for name in ['game.js','analytics-ui.js','reports.js']: sources['/'+name]=(ROOT/'public'/name).read_text()
+    for name in ['game.js','analytics-ui.js','reports.js','track.js']: sources['/'+name]=(ROOT/'public'/name).read_text()
     sources['/brand/brand.js']=(ROOT/'public/brand/brand.js').read_text()
     page.evaluate(r"""async sources => {
       const urls={}; const build=name=>{if(urls[name])return urls[name];let text=sources[name];

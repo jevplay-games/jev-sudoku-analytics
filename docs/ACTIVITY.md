@@ -22,7 +22,7 @@ URL carries Discord's `frame_id` query parameter.
    the CSRF token is still required.
 5. Only a non-API document loaded with `frame_id` drops `X-Frame-Options` and gets
    `frame-ancestors https://discord.com https://ptb.discord.com https://canary.discord.com`; the rest of
-   the CSP (`script-src 'self'`, ...) is unchanged. All other responses, including every `/api/*`
+   the CSP stays at `script-src 'self'`, ..., without the Google hosts that other pages allow ([GOOGLE-ANALYTICS.md](GOOGLE-ANALYTICS.md)). All other responses, including every `/api/*`
    response, remain `DENY` / `frame-ancestors 'none'`.
 
 `GET /api/activity/config` returns the public client id. Session creation is rate limited per remote

@@ -5,6 +5,7 @@ import { transformPuzzle,STARTER_PUZZLE } from '/shared/puzzle-transform.js';
 import { makeReplay,replayEvents } from '/shared/replay.js';
 import { analyzeMatch,toCsv } from '/shared/analytics.js';
 import { createReports } from '/reports.js';
+import { trackMatch,trackReport,trackExport,loginStarted,loginSettled } from '/track.js';
 import { el,fmt,pct,time,table,renderMatchAnalytics,renderProfile,renderOperator } from '/analytics-ui.js';
 const $=id=>document.getElementById(id),uuid=()=>crypto.randomUUID();
 let me=null,current=null,selected=0,noteMode=false,difficulty='jev',notes=Array(81).fill(0),stream=null,busy=false,currentView='play',reportView='overview',booted=null;
@@ -74,7 +75,7 @@ function paintBoard(id,values,givens,human){for(const cell of $(id).querySelecto
 }}
 function elapsed(){if(local)return local.phase==='finished'?local.elapsedMs:Math.floor(performance.now()-localStarted);if(!current)return 0;return current.elapsedMs+(['running','settling'].includes(current.phase)?performance.now()-stateReceived:0);}
 function render(){
-  const p=current;paintBoard('human-board',p?.human?.values,p?.givens,true);paintBoard('jev-board',p?.jev?.values,p?.givens,false);updateSelection();
+  const p=current;if(!replayMode)trackMatch(p,local&&`local-${localStarted}`);paintBoard('human-board',p?.human?.values,p?.givens,true);paintBoard('jev-board',p?.jev?.values,p?.givens,false);updateSelection();
   const clueCount=p?.givens?.filter(Boolean).length||0,empty=p?.givens?81-clueCount:0;
   const h=p?.human?.values?.filter(Boolean).length-clueCount||0,j=(p?.jev?.filled??0)-clueCount||0;
   for(const [prefix,count]of [['human',h],['jev',j]]){$(`${prefix}-progress`).textContent=`${Math.max(0,count)} / ${empty} cells`;$(`${prefix}-percent`).textContent=empty?`${Math.round(count/empty*100)}%`:'0%';$(`${prefix}-progressbar`).value=empty?count/empty*100:0;}
@@ -130,7 +131,7 @@ async function startGame({auto=false}={}){if(busy)return null;if(current&&['runn
   busy=true;$('new-game').disabled=true;notice('');let failure=null;
   try{
     if(!me)await loadMe();
-    if(current&&['running','settling'].includes(current.phase)){if(local){/* Replaced below, once the server has answered with a duel. */}else if(current.human.finishMs===null)await api(`/api/matches/${current.id}/actions`,{method:'POST',body:{requestId:uuid(),expectedHumanRevision:current.human.revision,action:{kind:'forfeit'}}});else throw new Error('Wait for your current finish bucket to close.');}
+    if(current&&['running','settling'].includes(current.phase)){if(local){/* Replaced below, once the server has answered with a duel. */}else if(current.human.finishMs===null)trackMatch(await api(`/api/matches/${current.id}/actions`,{method:'POST',body:{requestId:uuid(),expectedHumanRevision:current.human.revision,action:{kind:'forfeit'}}}));else throw new Error('Wait for your current finish bucket to close.');}
     await flushTelemetry();
     const p=await api('/api/matches',{method:'POST',body:{requestId:uuid(),difficulty,mode:$('mode').value,...(auto?{clock:FIRST_INPUT}:{})}});leaveLocal();replayMode=false;$('replay-controls').hidden=true;stream?.close();current=p;notes=Array(81).fill(0);reportMatchId=p.id;acceptState(p);
     if(auto){focusCell(current.givens.findIndex(v=>!v));return null;}
@@ -166,7 +167,7 @@ function digit(d,method='keyboard'){if(!inProgress()||replayMode||current.human.
 }
 function toggleNotes(){noteMode=!noteMode;$('notes').setAttribute('aria-pressed',String(noteMode));updateSelection();}
 // Play and Reports are the two top-level views. Reports covers the board and leaves the race alone: polling, notes and the clock carry on.
-function showView(view,{push=true}={}){if(view==='reports')view=reportView;const inReports=view!=='play',moved=inReports!==(currentView!=='play');currentView=view;if(inReports)reportView=view;
+function showView(view,{push=true}={}){if(view==='reports')view=reportView;const inReports=view!=='play',moved=inReports!==(currentView!=='play');if(push&&inReports&&view!==currentView)trackReport(view);currentView=view;if(inReports)reportView=view;
   for(const panel of document.querySelectorAll('.view'))panel.hidden=panel.id!==`view-${view}`;$('view-reports').hidden=!inReports;$('report-filters').hidden=!reports.tabs.includes(view);
   for(const b of document.querySelectorAll('[data-view][aria-current]')){const on=(b.dataset.view==='reports')===inReports;b.classList.toggle('active',on);b.setAttribute('aria-current',on?'page':'false');}
   for(const tab of document.querySelectorAll('[role=tab]')){const on=tab.dataset.view===reportView;tab.setAttribute('aria-selected',String(on));tab.tabIndex=on?0:-1;}
@@ -181,7 +182,7 @@ function showView(view,{push=true}={}){if(view==='reports')view=reportView;const
   if(loading)loading.then(()=>requestAnimationFrame(reveal),()=>{});}
 // On-screen views omit the per-decision candidate evidence (about a megabyte for a long game); the JSON download asks for all of it.
 async function loadAnalytics(full=false){try{if(full&&!local&&(reportMatchId||current?.id)){try{report=await api(`/api/matches/${reportMatchId||current.id}/analytics`);renderMatchAnalytics($('analytics-content'),report);return;}catch(e){if(e.message!=='evidence_too_large')throw e;full=false;notice('This game is too long for the full candidate evidence in the summary. It is included in the replay download.');}}if(local){report=analyzeMatch(localInitial,localEvents,[],{elapsedMs:elapsed()});}else if(reportMatchId||current?.id)report=await api(`/api/matches/${reportMatchId||current.id}/analytics${full?'':'?evidence=omit'}`);else report=null;renderMatchAnalytics($('analytics-content'),report);$('analytics-log').hidden=!!local||!report?.complete;}catch(e){$('analytics-log').hidden=true;$('analytics-content').replaceChildren(el('div','empty-state jv-empty',friendly(e)));}}
-function download(name,content,type='application/json'){const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
+function download(name,content,type='application/json'){const blob=new Blob([content],{type}),url=URL.createObjectURL(blob),a=el('a');a.href=url;a.download=name;document.body.append(a);a.click();trackExport(name);a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
 async function exportAll(){let offset=0,first=null;const matches=[];for(;;){const page=await api(`/api/me/export?offset=${offset}`);first||=page;matches.push(...page.matches);if(page.nextOffset===null)break;offset=page.nextOffset;}return {exportVersion:first.exportVersion,generatedAt:first.generatedAt,matches};}
 // Rows of a server or channel are taken away as soon as the choice changes or the server refuses, and an answer that arrives late is dropped.
 let leaderboardRun=0;
@@ -218,7 +219,7 @@ function openReplay(data){replayEvents(data);replay=data;replayMode=true;stream?
 function scrubReplay(n){const part={...replay,events:replay.events.slice(0,n),finalState:undefined};const state=replayEvents(part);current={...publicState(state,{reveal:true}),id:'replay',opponent:'Recorded opponent',verified:false};notes=Array(81).fill(0);$('replay-position').textContent=`${n} / ${replay.events.length}`;stateReceived=performance.now();render();$('timer').textContent=time(state.elapsedMs);}
 const reports=createReports({api,download,friendly,onRefused:clearLeaderboard,ready:()=>booted,openTab:tab=>showView(tab),openMatch:id=>{reportMatchId=id;showView('analytics');},
   identity:()=>me?.user?`Signed in as ${me.user.display_name}. Your matches on every device.`:'Guest matches of this browser session. Sign in with Discord to keep a lasting record.'});
-async function loadMe(){me=await api('/api/me');$('connection-label').textContent='Connected';$('identity-label').textContent=me.user?.display_name||'Guest session';$('login').hidden=!!me.user;$('logout').hidden=!me.user;$('telemetry-consent').checked=me.telemetryConsent;$('operator-section').hidden=!me.admin;
+async function loadMe(){me=await api('/api/me');loginSettled(!!me.user);$('connection-label').textContent='Connected';$('identity-label').textContent=me.user?.display_name||'Guest session';$('login').hidden=!!me.user;$('logout').hidden=!me.user;$('telemetry-consent').checked=me.telemetryConsent;$('operator-section').hidden=!me.admin;
   if(!me.capabilities.discord){$('login').textContent='Discord not configured';$('login').setAttribute('aria-disabled','true');}}
 async function boot(){
   // Nothing saved here means that no earlier attempt can be waiting on a server that does not answer.
@@ -285,7 +286,7 @@ $('back-to-game').addEventListener('click',()=>{showView('play');focusCell(selec
 window.addEventListener('popstate',()=>{const wanted=location.hash==='#reports';if(wanted!==(currentView!=='play'))showView(wanted?'reports':'play',{push:false});});
 for(const b of document.querySelectorAll('[data-difficulty]'))b.addEventListener('click',()=>setDifficulty(b.dataset.difficulty));
 for(const b of document.querySelectorAll('[data-digit]'))b.addEventListener('click',e=>digit(Number(b.dataset.digit),e.pointerType==='touch'?'touch':'mouse'));
-$('login').addEventListener('click',e=>{if(me&&!me.capabilities.discord){e.preventDefault();notice(messages.discord_not_configured);}});$('new-game').addEventListener('click',()=>startGame());$('notes').addEventListener('click',toggleNotes);$('erase').addEventListener('click',()=>perform({kind:'clear',cell:selected},'mouse'));$('undo').addEventListener('click',()=>perform({kind:'undo'},'mouse'));
+$('login').addEventListener('click',e=>{if(me&&!me.capabilities.discord){e.preventDefault();notice(messages.discord_not_configured);}else loginStarted();});$('new-game').addEventListener('click',()=>startGame());$('notes').addEventListener('click',toggleNotes);$('erase').addEventListener('click',()=>perform({kind:'clear',cell:selected},'mouse'));$('undo').addEventListener('click',()=>perform({kind:'undo'},'mouse'));
 $('human-board').addEventListener('keydown',e=>{const arrows={ArrowLeft:-1,ArrowRight:1,ArrowUp:-9,ArrowDown:9};
   if(Object.hasOwn(arrows,e.key)){e.preventDefault();focusCell(Math.max(0,Math.min(80,selected+arrows[e.key])));return;}
   if(/^[1-9]$/.test(e.key)){e.preventDefault();digit(Number(e.key));}else if(e.key.toLowerCase()==='n'){e.preventDefault();toggleNotes();}else if(['Delete','Backspace'].includes(e.key)){e.preventDefault();perform({kind:'clear',cell:selected});}else if((e.metaKey||e.ctrlKey)&&e.key.toLowerCase()==='z'){e.preventDefault();perform({kind:'undo'});}

@@ -20,6 +20,9 @@ export const SECURITY_HEADERS = {
 };
 // Discord shows an Activity inside its own iframe. Only a document loaded with Discord's frame_id may be framed, and only by Discord.
 export const ACTIVITY_FRAME_ANCESTORS = 'frame-ancestors https://discord.com https://ptb.discord.com https://canary.discord.com';
+// Google Tag Manager and Analytics (public/site-tags.js), for pages outside Discord only. API answers and Activity frames do not get them.
+const TAGS = 'https://www.googletagmanager.com', ANALYTICS = 'https://*.google-analytics.com';
+const allowGoogleTags = csp => csp.replace("script-src 'self'", `$& ${TAGS}`).replace("img-src 'self' data:", `$& ${TAGS} ${ANALYTICS}`).replace("connect-src 'self'", `$& ${TAGS} ${ANALYTICS}`);
 const normalizeRoute = path => path.replace(/\/api\/matches\/[^/]+/, '/api/matches/:id').replace(/\/api\/reports\/log\/.+?(\/evidence)?$/, '/api/reports/log/:id/:step$1');
 const rate = new RateLimiter();
 const LIGHT = new Set(['GET /api/me', 'POST /api/matches', 'GET /api/leaderboard', 'GET /api/analytics/me', 'POST /api/activity/session']);
@@ -47,6 +50,7 @@ export async function handle(request, env, ctx = undefined) {
   const headers = new Headers(response.headers);
   for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
   if (!isApi && url.searchParams.has('frame_id')) { headers.delete('X-Frame-Options'); headers.set('Content-Security-Policy', SECURITY_HEADERS['Content-Security-Policy'].replace("frame-ancestors 'none'", ACTIVITY_FRAME_ANCESTORS)); }
+  else if (!isApi) headers.set('Content-Security-Policy', allowGoogleTags(SECURITY_HEADERS['Content-Security-Policy']));
   if (config?.production) headers.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers });
 }
