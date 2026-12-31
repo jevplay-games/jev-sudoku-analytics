@@ -38,7 +38,7 @@ A match is only a baseline when a page first sees it, so a reload repeats neithe
 
 ## Live deployment and rollback
 
-The live Worker is `jev-sudoku`, on the custom domain `sudoku.jevplay.games`. The committed `wrangler.jsonc` describes the planned rename: its Worker `jev-typedoku` and domain `typedoku.jevplay.games` do not exist yet, so do not deploy it unchanged. Use an uncommitted config with the live name, domain, variables and bindings, and put the live hostname in the `og:url`, `og:image` and `twitter:image` tags of the deployed `index.html`.
+The live Worker is `jev-sudoku`, on the custom domain `sudoku.jevplay.games`, as in the committed `wrangler.jsonc`. [DEPLOYMENT.md](DEPLOYMENT.md) covers deploying it and the planned rename.
 
 The version before Google Analytics is `8d2a4ae8-589a-478c-9bf1-3999f5daee65` (built from `0310d05`). To go back:
 

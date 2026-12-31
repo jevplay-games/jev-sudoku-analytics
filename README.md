@@ -14,7 +14,7 @@
 
 Typedoku is a browser Sudoku race: you and Jev receive the same puzzle on separate boards, and the first correct completion wins. Jev answers each move as a typed `Choice` request, so its digits come with validated decision evidence. The game is a single-page app with no front-end build step. It runs on a Cloudflare Worker with D1, and the same Worker handler can run locally through a small Node adapter.
 
-The live game is part of [jevplay.games](https://jevplay.games). Its canonical address, set in `wrangler.jsonc`, is typedoku.jevplay.games. It was called Sudoku Duel before the rename. A TypeSafe key enables Jev decisions; without one, the opponent is labeled **Local heuristic** and all games are practice. A configured key alone does not prove that provider access is working.
+The live game is part of [jevplay.games](https://jevplay.games). Its address, set in `wrangler.jsonc`, is sudoku.jevplay.games; a move to typedoku.jevplay.games is planned but has not happened. The game was called Sudoku Duel before it was renamed. A TypeSafe key enables Jev decisions; without one, the opponent is labeled **Local heuristic** and all games are practice. A configured key alone does not prove that provider access is working.
 
 ## Play
 
@@ -71,7 +71,7 @@ npm run puzzles -- --days 7                  # ranked daily puzzles into the loc
 npm run puzzles -- --days 7 --sql .data/challenges.sql   # or emit SQL for wrangler d1 execute
 npm run analytics -- --days 30 --out reports/operator.json
 npm run maintenance -- --integrity           # local database file only
-npm run deploy                               # wrangler deploy (Worker jev-typedoku)
+npm run deploy                               # wrangler deploy (Worker jev-sudoku)
 npm run db:remote                            # D1 migrations (database keeps its pre-rename name)
 npm run discord:register                     # (re)register /jev typedoku
 ```
@@ -177,7 +177,7 @@ fixtures/               Golden candidates, rule cases and a pre-rename replay
 tests/                  node:test suites
 docs/                  Deployment, Workers design, architecture, analytics, security, testing, sources
 reports/                Current screenshots and release evidence (history; not rewritten by the rename)
-wrangler.jsonc          Worker jev-typedoku, routes, D1 binding, vars
+wrangler.jsonc          Worker jev-sudoku, route, D1 binding, vars
 ```
 
 ### Release boundaries

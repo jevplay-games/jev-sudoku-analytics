@@ -27,9 +27,9 @@ test('server and shared code use Web APIs only: no Node built-ins, no process, B
 });
 test('wrangler.jsonc matches the free-plan constraints and the sibling deployment shape', () => {
   const w = jsonc(read('wrangler.jsonc'));
-  assert.equal(w.name, 'jev-typedoku'); assert.equal(w.main, 'server/worker.js');
-  // The pre-rename host stays routed to this Worker until the 301 redirect replaces it.
-  assert.deepEqual(w.routes, [{ pattern: 'typedoku.jevplay.games', custom_domain: true }, { pattern: 'sudoku.jevplay.games', custom_domain: true }]);
+  assert.equal(w.name, 'jev-sudoku'); assert.equal(w.main, 'server/worker.js');
+  // The committed config is the live one: a deploy must not create the planned typedoku Worker or domain by accident.
+  assert.deepEqual(w.routes, [{ pattern: 'sudoku.jevplay.games', custom_domain: true }]); assert.equal(w.workers_dev, false); assert.equal(w.preview_urls, false);
   assert.deepEqual(w.assets, { directory: './public', binding: 'ASSETS', run_worker_first: ['/api/*', '/'] });
   assert.equal(w.d1_databases[0].binding, 'DB'); assert.match(w.d1_databases[0].database_id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.equal(w.d1_databases[0].database_name, 'jev-sudoku', 'D1 cannot be renamed in place; the owner kept the existing database'); assert.equal(w.d1_databases[0].migrations_dir, 'migrations');
@@ -37,7 +37,9 @@ test('wrangler.jsonc matches the free-plan constraints and the sibling deploymen
   assert.equal(w.limits, undefined, 'no custom CPU limit on the free plan');
   assert.equal(w.durable_objects, undefined); assert.equal(w.containers, undefined);
   assert.ok(!w.compatibility_flags || w.compatibility_flags.every(f => f === 'nodejs_compat'), 'only nodejs_compat may be enabled');
-  assert.equal(w.vars.APP_ORIGIN, 'https://typedoku.jevplay.games'); assert.equal(w.vars.LEGACY_APP_ORIGINS, 'https://sudoku.jevplay.games'); assert.equal(w.vars.JEV_MODEL, 'jev-1.13.0');
+  assert.equal(w.vars.APP_ORIGIN, 'https://sudoku.jevplay.games'); assert.equal(w.vars.LEGACY_APP_ORIGINS, undefined);
+  const tags = [...read('public/index.html').matchAll(/(?:og:url|og:image|twitter:image)" content="([^"]+)"/g)].map(m => new URL(m[1]).origin);
+  assert.deepEqual(tags, Array(3).fill(w.vars.APP_ORIGIN), 'the share tags name the deployed host'); assert.equal(w.vars.JEV_MODEL, 'jev-1.13.0');
   for (const secret of ['TYPESAFE_API_KEY', 'LAUNCH_SIGNING_KEY', 'DISCORD_CLIENT_SECRET', 'ADMIN_ANALYTICS_TOKEN']) assert.equal(secret in w.vars, false, `${secret} must be a secret, not a var`);
 });
 test('the D1-compatible shim keeps D1 semantics: null misses, RETURNING, change counts and atomic batches', async () => {
